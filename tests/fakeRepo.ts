@@ -150,7 +150,10 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       if (patch.note !== undefined) c.note = patch.note ?? undefined
       if (patch.bankId !== undefined) c.bank = banks.find((b) => b.id === patch.bankId)?.name ?? c.bank
       if (patch.partyId !== undefined) c.party = parties.find((p) => p.id === patch.partyId)?.name ?? c.party
-      if (patch.agentId !== undefined) c.agent = agents.find((a) => a.id === patch.agentId)?.name
+      if (patch.agentId !== undefined) {
+        c.agentId = patch.agentId ?? undefined
+        c.agent = agents.find((a) => a.id === patch.agentId)?.name
+      }
       c.version += 1
       return c.version
     },
