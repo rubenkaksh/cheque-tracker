@@ -221,6 +221,15 @@ export default function ImportPage({ file, onDone }: { file?: File | null; onDon
           ) : (
             <>
               <DateNotes preview={preview} />
+              {preview.rows.some((r) => r.data?.placeholderNo) && (
+                <Alert
+                  type="info"
+                  showIcon
+                  data-testid="import-placeholder-note"
+                  message="Rows without a cheque number get one like dummy-k3f9a2"
+                  description="The same row always gets the same number, so importing the file again adds nothing twice. Type the real number in later from the cheque's editor."
+                />
+              )}
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="import-groups">
                 {(Object.keys(KIND) as RowKind[]).map((k) => (
@@ -477,6 +486,7 @@ function RowCard({ row, decision, onDecision }: { row: PreviewRow; decision: Dec
       </div>
       <div className="text-sm text-muted">
         {d.bank || '—'} · #{d.chequeNo || '—'}
+        {row.data?.placeholderNo && ' (no cheque no in sheet)'}
         {row.data && ` · matures ${formatAdAsBs(row.data.maturityDate)}`}
       </div>
       {row.reasons.length > 0 && (

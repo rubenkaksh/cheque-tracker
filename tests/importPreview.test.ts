@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { listAgents, listBanks, listCheques, listParties, setRepo } from '../src/data/chequeRepo'
 import { readWorkbook, type SheetData } from '../src/features/import/readWorkbook'
-import { detectHeaderRow, initialMapping } from '../src/features/import/mapping'
+import { detectHeaderRow, initialMapping, missingRequired } from '../src/features/import/mapping'
 import { buildPreview, type PreviewContext } from '../src/features/import/preview'
 import { runImport, type Decision } from '../src/features/import/runImport'
-import { cellText } from '../src/features/import/cells'
+import { addMonthsIso, cellText } from '../src/features/import/cells'
 import { bsToAd, todayKathmandu } from '../src/lib/bsdate'
 import { makeFakeRepo } from './fakeRepo'
 // Vite inlines the fixture as a base64 data URL: no Node APIs needed in a DOM-typed project.
@@ -100,5 +100,52 @@ describe('Excel import preview (FAKE fixture)', () => {
     const s2 = await runImport(again, new Map())
     expect(s2.counts.created).toBe(0)
     expect((await listCheques()).length).toBe(before + 3)
+  })
+
+  it("a sheet like the owner's: no cheque number, no agent, new party and bank", async () => {
+    const today = todayKathmandu()
+    const mat = addMonthsIso(today, 1)
+    const rows = [
+      { line: 1, cells: ['Party', 'Bank', 'Amount', 'Maturity Date', 'Remarks'] },
+      { line: 2, cells: ['Fresh Party One', 'Brand New Bank', 50000, mat, null] },
+      { line: 3, cells: ['Test Traders Pvt', 'Test Bank Himalaya', 75000, mat, 'by hand'] },
+      { line: 4, cells: ['Fresh Party One', 'Brand New Bank Ltd', 50000, mat, null] },
+    ]
+    const headers = rows[0].cells.map((c) => cellText(c))
+    const { mapping } = initialMapping(headers)
+    expect(mapping.chequeNo).toBeUndefined()
+    expect(missingRequired(mapping)).toEqual([])
+
+    const p = buildPreview(rows.slice(1), mapping, await ctx())
+    expect(p.rows.map((r) => r.kind)).toEqual(['new', 'new', 'dup'])
+    const nos = p.rows.map((r) => r.data!.chequeNo)
+    expect(nos[0]).toMatch(/^dummy-[0-9a-z]{6}$/)
+    expect(nos[1]).not.toBe(nos[0])
+    expect(p.rows[0].data!.placeholderNo).toBe(true)
+    expect(p.rows[0].data!.status).toBe('in_office')
+    expect(p.unknownBanks.map((u) => u.name)).toEqual(['Brand New Bank'])
+    expect(p.unknownParties.map((u) => u.name)).toEqual(['Fresh Party One'])
+
+    const s = await runImport(p, new Map())
+    expect(s.counts).toEqual({ created: 2, updated: 0, skipped: 1, failed: 0 })
+    expect(s.banksCreated).toEqual(['Brand New Bank'])
+    expect((await listCheques()).some((c) => c.chequeNoNorm === nos[0].replace('-', '').toUpperCase())).toBe(true)
+
+    const again = buildPreview(rows.slice(1), mapping, await ctx())
+    expect(again.totals.new.count).toBe(0)
+    expect(again.totals.match.count).toBe(2)
+    expect((await runImport(again, new Map())).counts.created).toBe(0)
+  })
+
+  it('without a cheque number, a cheque already entered by hand (real number) is matched, not added', async () => {
+    const existing = (await listCheques()).find((c) => c.status !== 'replaced')!
+    const rows = [
+      { line: 1, cells: ['Party', 'Bank', 'Amount', 'Maturity Date'] },
+      { line: 2, cells: [existing.party, existing.bank, Number(existing.amountPaisa) / 100, existing.maturityDate] },
+    ]
+    const { mapping } = initialMapping(rows[0].cells.map((c) => cellText(c)))
+    const p = buildPreview(rows.slice(1), mapping, await ctx())
+    expect(p.rows[0].kind).toBe('match')
+    expect(p.rows[0].existing?.id).toBe(existing.id)
   })
 })
