@@ -23,7 +23,7 @@ export interface FieldInfo {
 export const FIELDS: FieldInfo[] = [
   { key: 'party', label: 'Party', required: true },
   { key: 'bank', label: 'Bank / SACCOS', required: true },
-  { key: 'chequeNo', label: 'Cheque number', required: true },
+  { key: 'chequeNo', label: 'Cheque number', required: false },
   { key: 'amount', label: 'Amount', required: true },
   { key: 'receivedDate', label: 'Received date', required: false },
   { key: 'maturityDate', label: 'Maturity date', required: true },

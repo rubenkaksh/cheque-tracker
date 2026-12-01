@@ -8,6 +8,7 @@ import { labelFor, type ChequeStatus } from '../../data/transitions'
 import { formatAdAsBs } from '../../lib/bsdate'
 import { formatNpr } from '../../lib/money'
 import {
+  normaliseChequeNo,
   addMonthsIso,
   bankKey,
   cellText,
@@ -33,6 +34,8 @@ export interface ParsedRow {
   bankExists: boolean
   chequeNo: string
   chequeNoNorm: string
+  /** true: the sheet had no cheque number and chequeNo is a generated dummy-xxxxxx. */
+  placeholderNo: boolean
   amountPaisa: bigint
   receivedDate: string
   /** True when the sheet gave no received date and the import day is used. */
@@ -129,6 +132,25 @@ function emptyTotal(): GroupTotal {
   return { count: 0, paisa: 0n }
 }
 
+/**
+ * Cheque number for a sheet row that has none: "dummy-" plus 6 characters derived from bank, party,
+ * amount and maturity, so the same row always gets the same number and a re-import matches it.
+ * Stored as DUMMYXXXXXX (create_cheque strips the dash); the real number can be typed in later.
+ */
+export function placeholderChequeNo(bank: string, party: string, amountPaisa: bigint, maturityIso: string): string {
+  const text = `${bankKey(bank)}|${normaliseName(party)}|${amountPaisa}|${maturityIso}`
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return `dummy-${h.toString(36).padStart(7, '0').slice(-6)}`
+}
+
+export function isPlaceholderNo(chequeNoNorm: string): boolean {
+  return /^DUMMY[A-Z0-9]{6}$/.test(chequeNoNorm)
+}
+
 export function matchKey(bankName: string, chequeNoNorm: string): string {
   return `${bankKey(bankName)}|${chequeKey(chequeNoNorm)}`
 }
@@ -175,9 +197,10 @@ export function buildPreview(
       amount: '',
     }
 
-    // Cheque number
-    const no = parseChequeNo(get('chequeNo'))
-    if (!no.ok) reasons.push(no.reason)
+    // Cheque number. A sheet without one gets a placeholder below (dummy-xxxxxx).
+    const noBlank = isBlank(get('chequeNo'))
+    const no = noBlank ? null : parseChequeNo(get('chequeNo'))
+    if (no && !no.ok) reasons.push(no.reason)
 
     // Bank
     let bankName = ''
@@ -269,19 +292,23 @@ export function buildPreview(
       amountPaisa: amount.ok ? amount.value : undefined,
     }
 
-    if (reasons.length > 0 || !no.ok || !amount.ok || !mat.ok) {
+    if (reasons.length > 0 || (no && !no.ok) || !amount.ok || !mat.ok) {
       rows.push({ ...base, kind: 'error', reasons })
       continue
     }
 
     const status: ChequeStatus = sheetStatus ?? (agentId ? 'with_agent' : 'in_office')
+    const raw = no?.ok ? no.value.raw : placeholderChequeNo(bankName, partyName, amount.value, mat.value.ad)
+    const norm = no?.ok ? no.value.norm : normaliseChequeNo(raw)
+    if (!no) display.chequeNo = raw
     const data: ParsedRow = {
       party: partyName,
       partyExists,
       bank: bankName,
       bankExists,
-      chequeNo: no.value.raw,
-      chequeNoNorm: no.value.norm,
+      chequeNo: raw,
+      chequeNoNorm: norm,
+      placeholderNo: !no,
       amountPaisa: amount.value,
       receivedDate,
       receivedDefaulted: defaulted,
@@ -293,15 +320,31 @@ export function buildPreview(
       status,
     }
 
-    const key = matchKey(bankName, no.value.norm)
+    const key = matchKey(bankName, norm)
     const firstLine = seen.get(key)
     if (firstLine !== undefined) {
-      rows.push({ ...base, kind: 'dup', reasons: [`same bank and cheque number as row ${firstLine}`], data, dupOf: firstLine })
+      const why = no
+        ? `same bank and cheque number as row ${firstLine}`
+        : `same bank, party, amount and maturity as row ${firstLine} (no cheque number to tell them apart)`
+      rows.push({ ...base, kind: 'dup', reasons: [why], data, dupOf: firstLine })
       continue
     }
     seen.set(key, sr.line)
 
-    const existing = existingByKey.get(key)
+    // Without a cheque number, a cheque already in the app with the same bank, party, amount and
+    // maturity is taken to be this one (it may have been entered by hand with its real number).
+    const existing =
+      existingByKey.get(key) ??
+      (no
+        ? undefined
+        : ctx.cheques.find(
+            (c) =>
+              c.status !== 'replaced' &&
+              bankKey(c.bank) === bankKey(bankName) &&
+              normaliseName(c.party) === normaliseName(partyName) &&
+              c.amountPaisa === amount.value &&
+              c.maturityDate === mat.value.ad,
+          ))
     if (existing) {
       const changes = diffExisting(existing, data, {
         hasReceived: !defaulted,
