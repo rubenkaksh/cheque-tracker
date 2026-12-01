@@ -68,8 +68,8 @@ export default function InlineEditor({ field, initial, parties = [], onCommit, o
     const known = parties.some((p) => p.name.trim().toLowerCase() === q)
     return (
       <AutoComplete
-        className="!w-full"
-        // antd wraps the input in its own outlined selector: that was the second border (T452)
+        className="!w-full !outline-none"
+        // antd wraps the input in its own outlined selector (border + focus outline): that was the second border (T452)
         variant="borderless"
         // Enter saves what was typed; a suggestion is taken only by tapping it.
         defaultActiveFirstOption={false}
