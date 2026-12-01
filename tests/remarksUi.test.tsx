@@ -78,13 +78,14 @@ describe('flow-diagram UI (migration 0010)', () => {
     expect(within(agentCard).getByRole('button', { name: 'Remarks' })).toBeInTheDocument()
   })
 
-  it('Follow-ups due range lists only cheques whose follow-up date has come', async () => {
-    await repo.addRemark('fake-5', 'Visit today', todayKathmandu())
+  it('Bounced tab lists only bounced cheques; no Follow-ups tab (owner 2026-12-01)', async () => {
     as('admin', <Dashboard />)
     await screen.findAllByTestId('cheque-widget')
-    await userEvent.click(screen.getByText('Follow-ups due (1)'))
+    expect(screen.queryByText(/Follow-ups due/)).toBeNull()
+    expect(screen.queryByText('Overdue')).toBeNull()
+    await userEvent.click(screen.getAllByText('Bounced').find((e) => e.closest('.ant-segmented'))!)
     const cards = screen.getAllByTestId('cheque-widget')
     expect(cards).toHaveLength(1)
-    expect(within(cards[0]).getByTestId('follow-up')).toHaveTextContent('(due)')
+    expect(within(cards[0]).getByText('Test Hardware')).toBeInTheDocument()
   })
 })

@@ -43,10 +43,10 @@ describe('month view and agent chips', () => {
     expect(within(table).getByText('Test Traders Pvt')).toBeInTheDocument() // matures today
   })
 
-  it('agent chip shows held cheques as cards, and the month as a table', async () => {
+  it('agent chip shows the cheques needing action today as cards, and the month as a table', async () => {
     asAdmin(<AgentsPage />)
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent B/ }))
-    const held = await screen.findByTestId('held-agent-2')
+    const held = await screen.findByTestId('today-agent-2')
     expect(within(held).getAllByTestId('cheque-widget')).toHaveLength(1)
     expect(within(held).getByText('Test Agro')).toBeInTheDocument()
     await userEvent.click(screen.getByText('This month'))

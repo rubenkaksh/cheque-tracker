@@ -10,7 +10,9 @@ import ChequeTable from './ChequeTable'
 import ChequeWidget from './ChequeWidget'
 
 // Owner 2026-12-01: 'Critical today' and 'This week' replaced by 'This month', shown as a table.
-type Range = 'today' | 'overdue' | 'followup' | 'month' | 'all'
+// Owner 2026-12-01: 'Follow-ups due' removed; 'Overdue' became 'Bounced' (bounced or part-paid in cash)
+type Range = 'today' | 'bounced' | 'month' | 'all'
+const isBounced = (c: Cheque) => c.status === 'bounced' || c.status === 'partial_cash'
 type Layout = 'list' | 'grid'
 
 const LAYOUT_KEY = 'ct.dashboard.layout'
@@ -82,8 +84,7 @@ export default function Dashboard({
 
   const open = all.filter((c) => !isTerminal(c.status))
   const dueToday = open.filter((c) => c.maturityDate === today).length
-  const overdueCount = open.filter((c) => c.maturityDate < today).length
-  const followUpCount = open.filter((c) => c.nextActionDate && c.nextActionDate <= today).length
+  const bouncedCount = all.filter(isBounced).length
   const banks = Array.from(new Set(all.map((c) => c.bank))).sort()
 
   const month = bsMonthRange(today)
@@ -92,8 +93,7 @@ export default function Dashboard({
     .filter((c) => {
       const o = !isTerminal(c.status)
       if (range === 'today' && !(o && c.maturityDate === today)) return false
-      if (range === 'overdue' && !(o && c.maturityDate < today)) return false
-      if (range === 'followup' && !(o && c.nextActionDate && c.nextActionDate <= today)) return false
+      if (range === 'bounced' && !isBounced(c)) return false
       if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
       if (status && c.status !== status) return false
       if (bank && c.bank !== bank) return false
@@ -153,7 +153,7 @@ export default function Dashboard({
 
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Statistic title="Due today" value={dueToday} />
-        <Statistic title="Overdue" value={overdueCount} styles={{ content: { color: '#c65a4c' } }} />
+        <Statistic title="Bounced" value={bouncedCount} styles={{ content: { color: '#c65a4c' } }} />
         <Statistic title="Total open" value={open.length} />
       </div>
 
@@ -164,8 +164,7 @@ export default function Dashboard({
             onChange={setRange}
             options={[
               { label: 'Due today', value: 'today' },
-              { label: 'Overdue', value: 'overdue' },
-              { label: `Follow-ups due (${followUpCount})`, value: 'followup' },
+              { label: 'Bounced', value: 'bounced' },
               { label: `This month (${month.label})`, value: 'month' },
               { label: 'All', value: 'all' },
             ]}

@@ -22,12 +22,14 @@ import { agentMissing, isWithAgent } from './custody'
 
 export { isWithAgent } from './custody'
 
-type View = 'holding' | 'month'
+type View = 'today' | 'month'
 const ALL = '__all__'
 
 interface AgentRow extends Agent {
   held: Cheque[]
   heldPaisa: bigint
+  due: Cheque[]
+  duePaisa: bigint
 }
 
 /**
@@ -46,7 +48,7 @@ export default function AgentsPage() {
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
-  const [view, setView] = useState<View>('holding')
+  const [view, setView] = useState<View>('today')
 
   const reload = useCallback(async () => {
     try {
@@ -74,10 +76,17 @@ export default function AgentsPage() {
           const held = cheques
             .filter((c) => isWithAgent(c) && c.agentId === a.id)
             .sort((x, y) => x.maturityDate.localeCompare(y.maturityDate))
-          return { ...a, held, heldPaisa: held.reduce((s, c) => s + c.amountPaisa, 0n) }
+          const due = cheques.filter((c) => c.agentId === a.id && needsAction(c, today)).sort(byMaturity)
+          return {
+            ...a,
+            held,
+            heldPaisa: sum(held),
+            due,
+            duePaisa: sum(due),
+          }
         })
-        .sort((x, y) => y.held.length - x.held.length || x.name.localeCompare(y.name)),
-    [agents, cheques],
+        .sort((x, y) => y.due.length - x.due.length || y.held.length - x.held.length || x.name.localeCompare(y.name)),
+    [agents, cheques, today],
   )
   const active = rows.filter((r) => r.active !== false)
   const removed = rows.filter((r) => r.active === false)
@@ -86,12 +95,15 @@ export default function AgentsPage() {
   const unassigned = useMemo(() => cheques.filter(agentMissing), [cheques])
 
   const totalCount = rows.reduce((s, r) => s + r.held.length, 0)
-  const totalPaisa = rows.reduce((s, r) => s + r.heldPaisa, 0n)
+  // Owner 2026-12-01: agent-wise "today" = the agent's open cheques that need action now
+  // (maturing today or earlier); chip and header counts follow it
+  const allDue = active.flatMap((r) => r.due).sort(byMaturity)
+  const dueCount = allDue.length
+  const duePaisa = sum(allDue)
   // Owner 2026-12-01: an "All agents" chip first, with the same holding / month views across every agent
   const isAll = picked === ALL || (picked === null && active.length > 0)
   const current = isAll ? undefined : active.find((r) => r.id === picked) ?? active[0]
   const inMonth = (c: Cheque) => c.maturityDate >= month.startAd && c.maturityDate <= month.endAd
-  const allHeld = active.flatMap((r) => r.held).sort((x, y) => x.maturityDate.localeCompare(y.maturityDate))
   const monthRows = isAll
     ? cheques.filter((c) => c.agentId && inMonth(c))
     : current
@@ -120,9 +132,10 @@ export default function AgentsPage() {
         </Button>
       </div>
       {error && <Alert type="error" showIcon message={error} className="mb-4" />}
-      <div className="mb-4 flex gap-8" data-testid="with-agents-summary">
-        <Statistic title="Cheques with agents" value={totalCount} />
-        <Statistic title="Amount with agents" value={formatNpr(Number(totalPaisa))} />
+      <div className="mb-4 flex flex-wrap gap-x-8 gap-y-2" data-testid="with-agents-summary">
+        <Statistic title="Need action today" value={dueCount} styles={{ content: { color: dueCount ? '#b42318' : undefined } }} />
+        <Statistic title="Amount due" value={formatNpr(Number(duePaisa))} />
+        <Statistic title="Held by agents" value={totalCount} />
       </div>
       {unassigned.length > 0 && (
         <Alert
@@ -165,8 +178,8 @@ export default function AgentsPage() {
           >
             <TeamOutlined aria-hidden />
             <span className="font-semibold">All agents</span>
-            <span className={`min-w-5 rounded-full px-1.5 text-center font-mono text-xs ${isAll ? 'bg-white/20' : 'bg-paper'}`} aria-label={`${totalCount} held`}>
-              {totalCount}
+            <span className={`min-w-5 rounded-full px-1.5 text-center font-mono text-xs ${isAll ? 'bg-white/20' : 'bg-paper'}`} aria-label={`${dueCount} need action today`}>
+              {dueCount}
             </span>
           </button>
           {active.map((r) => {
@@ -186,10 +199,10 @@ export default function AgentsPage() {
                 <UserOutlined aria-hidden />
                 <span className="font-semibold">{r.name}</span>
                 <span
-                  className={`min-w-5 rounded-full px-1.5 text-center font-mono text-xs ${on ? 'bg-white/20' : r.held.length ? 'bg-paper' : 'opacity-50'}`}
-                  aria-label={`${r.held.length} held`}
+                  className={`min-w-5 rounded-full px-1.5 text-center font-mono text-xs ${on ? 'bg-white/20' : r.due.length ? 'bg-paper' : 'opacity-50'}`}
+                  aria-label={`${r.due.length} need action today`}
                 >
-                  {r.held.length}
+                  {r.due.length}
                 </span>
               </button>
             )
@@ -203,18 +216,18 @@ export default function AgentsPage() {
             <div>
               <div className="font-display text-lg font-bold">All agents</div>
               <div className="text-xs text-muted">
-                {active.length} agent{active.length === 1 ? '' : 's'} · hold {totalCount} cheque{totalCount === 1 ? '' : 's'}
-                {totalCount > 0 && ` · ${formatNpr(Number(totalPaisa))}`}
+                {dueCount} need action today{dueCount > 0 && ` · ${formatNpr(Number(duePaisa))}`} · {active.length} agent
+                {active.length === 1 ? '' : 's'} hold {totalCount}
               </div>
             </div>
             <ViewSwitch value={view} onChange={setView} />
           </div>
-          {view === 'holding' ? (
-            allHeld.length === 0 ? (
-              <Empty description="No agent holds a cheque" />
+          {view === 'today' ? (
+            allDue.length === 0 ? (
+              <Empty description="Nothing needs action today" />
             ) : (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="held-all">
-                {allHeld.map((c) => (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="today-all">
+                {allDue.map((c) => (
                   <ChequeWidget
                     key={c.id}
                     cheque={c}
@@ -240,8 +253,8 @@ export default function AgentsPage() {
             <div>
               <div className="font-display text-lg font-bold">{current.name}</div>
               <div className="text-xs text-muted">
-                Holds {current.held.length} cheque{current.held.length === 1 ? '' : 's'}
-                {current.held.length > 0 && ` · ${formatNpr(Number(current.heldPaisa))}`}
+                {current.due.length} need action today{current.due.length > 0 && ` · ${formatNpr(Number(current.duePaisa))}`} · holds{' '}
+                {current.held.length}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -265,12 +278,12 @@ export default function AgentsPage() {
               )}
             </div>
           </div>
-          {view === 'holding' ? (
-            current.held.length === 0 ? (
-              <Empty description={`${current.name} holds no cheques`} />
+          {view === 'today' ? (
+            current.due.length === 0 ? (
+              <Empty description={`Nothing needs action today for ${current.name}`} />
             ) : (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid={`held-${current.id}`}>
-                {current.held.map((c) => (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid={`today-${current.id}`}>
+                {current.due.map((c) => (
                   <ChequeWidget
                     key={c.id}
                     cheque={c}
@@ -326,9 +339,17 @@ function ViewSwitch({ value, onChange }: { value: View; onChange: (v: View) => v
       value={value}
       onChange={onChange}
       options={[
-        { value: 'holding', icon: <CreditCardOutlined />, label: 'Holding now' },
+        { value: 'today', icon: <CreditCardOutlined />, label: 'Today' },
         { value: 'month', icon: <TableOutlined />, label: 'This month' },
       ]}
     />
   )
+}
+
+const byMaturity = (x: Cheque, y: Cheque) => x.maturityDate.localeCompare(y.maturityDate)
+const sum = (cs: Cheque[]) => cs.reduce((s, c) => s + c.amountPaisa, 0n)
+
+/** Open cheque that matures today or earlier: the agent must act on it now. */
+export function needsAction(c: Cheque, today: string): boolean {
+  return !isTerminal(c.status) && c.maturityDate <= today
 }
