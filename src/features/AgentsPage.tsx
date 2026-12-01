@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Tag } from 'antd'
-import { CreditCardOutlined, DeleteOutlined, TableOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
+import { CreditCardOutlined, DeleteOutlined, TableOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
 import {
   listAgents,
   listAllowedTransitions,
@@ -23,6 +23,7 @@ import { agentMissing, isWithAgent } from './custody'
 export { isWithAgent } from './custody'
 
 type View = 'holding' | 'month'
+const ALL = '__all__'
 
 interface AgentRow extends Agent {
   held: Cheque[]
@@ -86,10 +87,16 @@ export default function AgentsPage() {
 
   const totalCount = rows.reduce((s, r) => s + r.held.length, 0)
   const totalPaisa = rows.reduce((s, r) => s + r.heldPaisa, 0n)
-  const current = active.find((r) => r.id === picked) ?? active[0]
-  const monthRows = current
-    ? cheques.filter((c) => c.agentId === current.id && c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)
-    : []
+  // Owner 2026-12-01: an "All agents" chip first, with the same holding / month views across every agent
+  const isAll = picked === ALL || (picked === null && active.length > 0)
+  const current = isAll ? undefined : active.find((r) => r.id === picked) ?? active[0]
+  const inMonth = (c: Cheque) => c.maturityDate >= month.startAd && c.maturityDate <= month.endAd
+  const allHeld = active.flatMap((r) => r.held).sort((x, y) => x.maturityDate.localeCompare(y.maturityDate))
+  const monthRows = isAll
+    ? cheques.filter((c) => c.agentId && inMonth(c))
+    : current
+      ? cheques.filter((c) => c.agentId === current.id && inMonth(c))
+      : []
 
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
     allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
@@ -146,8 +153,24 @@ export default function AgentsPage() {
         <Empty description="No agents yet" />
       ) : (
         <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Agents" data-testid="agent-chips">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isAll}
+            data-testid="agent-chip-all"
+            onClick={() => setPicked(ALL)}
+            className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+              isAll ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:border-ink/40'
+            }`}
+          >
+            <TeamOutlined aria-hidden />
+            <span className="font-semibold">All agents</span>
+            <span className={`min-w-5 rounded-full px-1.5 text-center font-mono text-xs ${isAll ? 'bg-white/20' : 'bg-paper'}`} aria-label={`${totalCount} held`}>
+              {totalCount}
+            </span>
+          </button>
           {active.map((r) => {
-            const on = r.id === current?.id
+            const on = !isAll && r.id === current?.id
             return (
               <button
                 key={r.id}
@@ -174,6 +197,43 @@ export default function AgentsPage() {
         </div>
       )}
 
+      {isAll && (
+        <section data-testid="agent-panel-all" className="rounded-lg border border-line bg-white p-3 sm:p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-display text-lg font-bold">All agents</div>
+              <div className="text-xs text-muted">
+                {active.length} agent{active.length === 1 ? '' : 's'} · hold {totalCount} cheque{totalCount === 1 ? '' : 's'}
+                {totalCount > 0 && ` · ${formatNpr(Number(totalPaisa))}`}
+              </div>
+            </div>
+            <ViewSwitch value={view} onChange={setView} />
+          </div>
+          {view === 'holding' ? (
+            allHeld.length === 0 ? (
+              <Empty description="No agent holds a cheque" />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="held-all">
+                {allHeld.map((c) => (
+                  <ChequeWidget
+                    key={c.id}
+                    cheque={c}
+                    overdue={!isTerminal(c.status) && c.maturityDate < today}
+                    allowedTo={movesFor(c.status)}
+                    onChanged={() => void reload()}
+                  />
+                ))}
+              </div>
+            )
+          ) : (
+            <div data-testid="month-all">
+              <div className="mb-2 text-xs text-muted">Agents' cheques maturing in {month.label}</div>
+              <ChequeTable cheques={monthRows} showAgent />
+            </div>
+          )}
+        </section>
+      )}
+
       {current && (
         <section data-testid={`agent-panel-${current.id}`} className="rounded-lg border border-line bg-white p-3 sm:p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -185,15 +245,7 @@ export default function AgentsPage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Segmented<View>
-                aria-label="Agent view"
-                value={view}
-                onChange={setView}
-                options={[
-                  { value: 'holding', icon: <CreditCardOutlined />, label: 'Holding now' },
-                  { value: 'month', icon: <TableOutlined />, label: `This month` },
-                ]}
-              />
+              <ViewSwitch value={view} onChange={setView} />
               {current.id !== selfId && (
                 <Popconfirm
                   title={`Remove ${current.name}?`}
@@ -264,5 +316,19 @@ export default function AgentsPage() {
         />
       </Popup>
     </div>
+  )
+}
+
+function ViewSwitch({ value, onChange }: { value: View; onChange: (v: View) => void }) {
+  return (
+    <Segmented<View>
+      aria-label="Agent view"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: 'holding', icon: <CreditCardOutlined />, label: 'Holding now' },
+        { value: 'month', icon: <TableOutlined />, label: 'This month' },
+      ]}
+    />
   )
 }

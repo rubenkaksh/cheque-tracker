@@ -26,6 +26,17 @@ describe('AgentsPage: cheques per agent', () => {
 
   it('shows the total and lists each agent’s cheques', async () => {
     asAdmin(<AgentsPage />)
+    // All agents chip is first and selected: every held cheque, and the month table with an Agent column
+    const all = await screen.findByTestId('held-all')
+    expect(within(all).getByText('Test Mart')).toBeInTheDocument()
+    expect(within(all).getByText('Test Agro')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('This month'))
+    const allMonth = screen.getByTestId('month-all')
+    expect(within(allMonth).getByText('Test Agro')).toBeInTheDocument()
+    expect(allMonth).toHaveTextContent('Test Agent B')
+    expect(within(allMonth).queryByText('Test Traders Pvt')).toBeNull()
+    await userEvent.click(screen.getByText('Holding now'))
+    await userEvent.click(screen.getByRole('tab', { name: /Test Agent A/ }))
     const a = await screen.findByTestId('held-agent-1')
     expect(within(a).getByText('Test Mart')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: /Test Agent B/ }))
