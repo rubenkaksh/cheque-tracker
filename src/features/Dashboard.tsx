@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
+import { AppstoreOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { addDays, listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
 import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
@@ -7,10 +8,33 @@ import { formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
 import ChequeWidget from './ChequeWidget'
 
 type Range = 'critical' | 'today' | 'overdue' | 'followup' | 'week' | 'all'
+type Layout = 'list' | 'grid'
+
+const LAYOUT_KEY = 'ct.dashboard.layout'
+
+function readLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
+function writeLayout(layout: Layout) {
+  try {
+    localStorage.setItem(LAYOUT_KEY, layout)
+  } catch {
+    // storage unavailable (private mode, quota): keep the in-memory choice only
+  }
+}
 
 export default function Dashboard({ onNew = () => {} }: { onNew?: () => void }) {
   const today = todayKathmandu()
   const { role } = useAuth()
+  const [layout, setLayout] = useState<Layout>(readLayout)
+  useEffect(() => {
+    writeLayout(layout)
+  }, [layout])
   const [allowed, setAllowed] = useState<AllowedTransition[]>([])
   const [all, setAll] = useState<Cheque[]>([])
   const [loading, setLoading] = useState(true)
@@ -77,9 +101,22 @@ export default function Dashboard({ onNew = () => {} }: { onNew?: () => void }) 
         <Typography.Title level={2} style={{ marginBottom: 0 }}>
           Dashboard
         </Typography.Title>
-        <Button type="primary" size="large" onClick={onNew}>
-          New cheque
-        </Button>
+        <div className="flex items-center gap-2">
+          <div className="hidden lg:block" data-testid="layout-toggle">
+            <Segmented<Layout>
+              aria-label="Card layout"
+              value={layout}
+              onChange={setLayout}
+              options={[
+                { value: 'list', icon: <UnorderedListOutlined />, label: <span className="sr-only">List</span> },
+                { value: 'grid', icon: <AppstoreOutlined />, label: <span className="sr-only">Grid</span> },
+              ]}
+            />
+          </div>
+          <Button type="primary" size="large" onClick={onNew}>
+            New cheque
+          </Button>
+        </div>
       </div>
       <div data-testid="today" className="mb-4 text-muted">
         Today: {formatAdAsBs(today)} ({formatBsAd(today)})
@@ -146,7 +183,13 @@ export default function Dashboard({ onNew = () => {} }: { onNew?: () => void }) 
       ) : rows.length === 0 ? (
         <Empty description="No cheques match" />
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div
+          data-testid="cheque-list"
+          data-layout={layout}
+          className={
+            layout === 'grid' ? 'grid grid-cols-1 gap-3 lg:grid-cols-2' : 'grid grid-cols-1 gap-3'
+          }
+        >
           {rows.map((c) => (
             <ChequeWidget
               key={c.id}
