@@ -88,6 +88,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       if (!c) throw new Error('cheque not found')
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
       if (!moves[c.status].includes(to)) throw new Error(`Illegal transition ${c.status} -> ${to}`)
+      if (to === 'with_agent' && !c.agentId) throw new Error('assign an agent before moving the cheque to with_agent')
       c.status = to
       c.version += 1
     },

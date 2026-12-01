@@ -50,9 +50,20 @@ describe('agent holding in the UI', () => {
     expect(within(card).getByTestId('custody')).toHaveTextContent('With Test Agent A')
   })
 
-  it('Agents page lists with_agent cheques that have no agent', async () => {
+  it('moving to with_agent with no agent assigned is refused', async () => {
     const c = (await repo.listCheques()).find((x) => x.party === 'Test Traders Pvt')!
-    await repo.transitionCheque(c.id, 'with_agent', c.version)
+    await expect(repo.transitionCheque(c.id, 'with_agent', c.version)).rejects.toThrow(/assign an agent/)
+  })
+
+  it('Agents page lists with_agent cheques that have no agent', async () => {
+    // legacy rows written before the guard (migration 0012): with_agent, no agent
+    setRepo({
+      ...repo,
+      listCheques: async () =>
+        (await repo.listCheques()).map((x) =>
+          x.party === 'Test Traders Pvt' ? { ...x, status: 'with_agent', agentId: undefined } : x,
+        ),
+    })
     asAdmin(<AgentsPage />)
     const alert = await screen.findByTestId('unassigned-with-agent')
     expect(alert).toHaveTextContent('1 cheque marked')
