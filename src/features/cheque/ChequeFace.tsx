@@ -29,6 +29,8 @@ interface Props {
   statusTag?: ReactNode
   /** Text when there is no agent (read-only card). */
   custodyFallback?: string
+  /** Read-only card: who holds the cheque now. Replaces the agent line when set. */
+  custody?: ReactNode
   /** Rows between the cheque number and the remark (follow-up). */
   extra?: ReactNode
   footerRight?: ReactNode
@@ -43,7 +45,7 @@ const id = (_f: FieldId, d: ReactNode) => d
  * Pay line, custody + amount box, MICR number, remark, maturity footer. Shared by the dashboard card
  * (read and inline edit) and the create page.
  */
-export default function ChequeFace({ v, slot = id, blanks = false, flags, statusTag, custodyFallback, extra, footerRight, corner }: Props) {
+export default function ChequeFace({ v, slot = id, blanks = false, flags, statusTag, custodyFallback, custody, extra, footerRight, corner }: Props) {
   const b = (f: FieldId, filled: unknown, node: ReactNode) => (filled ? node : blanks ? <Blank field={f} /> : null)
 
   return (
@@ -102,7 +104,7 @@ export default function ChequeFace({ v, slot = id, blanks = false, flags, status
 
       <div className="mt-3 flex items-center justify-between gap-2 pl-1">
         <div className="min-w-0 flex-1 text-xs text-muted" data-testid="custody">
-          {slot('agent', v.agent ? `Brought by ${v.agent}` : blanks || slot !== id ? <Blank field="agent" /> : (custodyFallback ?? ' '))}
+          {slot('agent', custody !== undefined && slot === id && !blanks ? custody : v.agent ? `Brought by ${v.agent}` : blanks || slot !== id ? <Blank field="agent" /> : (custodyFallback ?? ' '))}
         </div>
         <div className="shrink-0 font-mono text-base font-bold">
           {slot === id ? (

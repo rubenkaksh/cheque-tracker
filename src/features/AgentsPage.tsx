@@ -7,17 +7,9 @@ import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
 import Popup from './Popup'
 import QuickAddAgent from './QuickAddAgent'
+import { agentMissing, isWithAgent } from './custody'
 
-/**
- * A cheque is physically with an agent while it is out for collection
- * (with_agent), or bounced/part-paid and handed to an agent for recovery.
- * agent_id is never cleared on later moves, so it alone is not enough:
- * a cheque back in office or deposited still carries its old agent_id.
- */
-export function isWithAgent(c: Cheque): boolean {
-  if (c.status === 'with_agent') return true
-  return (c.status === 'bounced' || c.status === 'partial_cash') && !!c.agentId
-}
+export { isWithAgent } from './custody'
 
 interface AgentRow extends Agent {
   held: Cheque[]
@@ -63,6 +55,9 @@ export default function AgentsPage() {
     [agents, cheques],
   )
 
+  // with_agent cheques nobody is named on: they belong to no row, so list them on their own
+  const unassigned = useMemo(() => cheques.filter(agentMissing), [cheques])
+
   const totalCount = rows.reduce((s, r) => s + r.held.length, 0)
   const totalPaisa = rows.reduce((s, r) => s + r.heldPaisa, 0n)
   // Open every agent who holds cheques until the user collapses one.
@@ -91,6 +86,30 @@ export default function AgentsPage() {
         <Statistic title="Cheques with agents" value={totalCount} />
         <Statistic title="Amount with agents" value={formatNpr(Number(totalPaisa))} />
       </div>
+      {unassigned.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          className="mb-4"
+          data-testid="unassigned-with-agent"
+          message={`${unassigned.length} cheque${unassigned.length === 1 ? '' : 's'} marked “with agent” but no agent is set`}
+          description={
+            <>
+              <ul className="m-0 list-none p-0">
+                {unassigned.map((c) => (
+                  <li key={c.id} className="flex justify-between gap-3 py-1">
+                    <span>
+                      <span className="font-semibold">{c.party}</span> · {c.bank} · <span className="font-mono">{c.chequeNoNorm}</span>
+                    </span>
+                    <span className="whitespace-nowrap font-mono">{formatNpr(Number(c.amountPaisa))}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-1 text-xs">On the dashboard, swipe the card left and choose Hand to agent.</div>
+            </>
+          }
+        />
+      )}
       <Table<AgentRow>
         rowKey="id"
         size="small"

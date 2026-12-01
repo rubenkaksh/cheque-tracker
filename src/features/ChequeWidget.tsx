@@ -34,6 +34,7 @@ import RecordCashModal from './RecordCashModal'
 import { colorFor, HOLD_STATUS, isMatured, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
 import RemarksPanel from './RemarksPanel'
 import AssignAgentPanel from './AssignAgentPanel'
+import { custodyOf } from './custody'
 import { useAuth } from '../lib/auth'
 import Popup from './Popup'
 import StatusWheel from './StatusWheel'
@@ -107,7 +108,10 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
   const today = todayKathmandu()
   const matured = isMatured(cheque.status, cheque.maturityDate, today)
   const recovery = cheque.status === 'bounced' || cheque.status === 'partial_cash'
-  const canAssign = role === 'admin' && recovery
+  // admin names or changes the holder of a bounced/part-paid cheque, or of one already out with an agent
+  const canAssign = role === 'admin' && (recovery || cheque.status === 'with_agent')
+  // moving to with_agent asks who takes it: transition_cheque alone would leave agent_id empty
+  const [handOver, setHandOver] = useState(false)
   const followUpDue = !isTerminal(cheque.status) && !!cheque.nextActionDate && cheque.nextActionDate <= today
   const canEdit = role === 'admin' && !isTerminal(cheque.status)
   const receiptStage = cheque.status === 'bounced' || cheque.status === 'partial_cash'
@@ -117,6 +121,10 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
   const canHold = moves.includes(HOLD_STATUS)
 
   async function move(to: ChequeStatus) {
+    if (to === 'with_agent') {
+      setHandOver(true)
+      return
+    }
     try {
       await transitionCheque(cheque.id, to, cheque.version)
       message.success(`${cheque.party}: moved to ${labelFor(to)}`)
@@ -474,7 +482,15 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
               }}
               flags={flags}
               statusTag={statusTag}
-              custodyFallback={recovery ? 'On hold at office (no agent)' : ' '}
+              custody={(() => {
+                const c = custodyOf(cheque)
+                if (!c) return ' '
+                return (
+                  <span data-tone={c.tone} className={c.tone === 'missing' ? 'font-semibold text-red-700' : c.tone === 'held' ? 'font-medium text-ink' : undefined}>
+                    {c.text}
+                  </span>
+                )
+              })()}
               extra={followUp}
               footerRight={
                 <span className="flex items-center gap-1">
@@ -515,12 +531,21 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
       <Popup title="Remarks and follow-up" open={remarksOpen} onClose={() => setRemarksOpen(false)}>
         <RemarksPanel cheque={cheque} onChanged={onChanged} />
       </Popup>
-      {canAssign && (
-        <Popup title="Bounced cheque: hold or agent" open={assignOpen} onClose={() => setAssignOpen(false)}>
+      {(canAssign || handOver) && (
+        <Popup
+          title={handOver ? 'Hand to agent' : cheque.status === 'with_agent' ? 'Cheque with agent' : 'Bounced cheque: hold or agent'}
+          open={assignOpen || handOver}
+          onClose={() => {
+            setAssignOpen(false)
+            setHandOver(false)
+          }}
+        >
           <AssignAgentPanel
             cheque={cheque}
+            moveTo={handOver ? 'with_agent' : undefined}
             onDone={() => {
               setAssignOpen(false)
+              setHandOver(false)
               onChanged()
             }}
           />
