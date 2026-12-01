@@ -69,6 +69,8 @@ export default function InlineEditor({ field, initial, parties = [], onCommit, o
     return (
       <AutoComplete
         className="!w-full"
+        // antd wraps the input in its own outlined selector: that was the second border (T452)
+        variant="borderless"
         // Enter saves what was typed; a suggestion is taken only by tapping it.
         defaultActiveFirstOption={false}
         value={value}
