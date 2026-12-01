@@ -27,10 +27,19 @@ import { FIELDS, detectHeaderRow, initialMapping, missingRequired, rememberMappi
 import { buildPreview, type PreviewContext, type PreviewRow, type RowKind } from './preview'
 import { ACCEPT, readWorkbook, type SheetData } from './readWorkbook'
 import { runImport, rowsToWrite, type Decision, type ImportSummary, type Outcome } from './runImport'
+import { buildDirectoryPreview, classifySheet, dirRowsToWrite, reloadDirectory, runDirectoryImport, type DirKind, type DirPreview, type DirResult } from './directory'
 
 const KIND: Record<RowKind, { label: string; icon: ReactNode; color: string; bg: string }> = {
   new: { label: 'New', icon: <PlusCircleFilled />, color: '#2f7d4f', bg: '#e8f3ec' },
   match: { label: 'Already in the app', icon: <SyncOutlined />, color: '#2c5d8a', bg: '#e8eff6' },
+  dup: { label: 'Repeated in file', icon: <CopyOutlined />, color: '#a66a10', bg: '#fbf1df' },
+  error: { label: "Can't read", icon: <WarningFilled />, color: '#b5473a', bg: '#f8e9e6' },
+}
+
+const DIR_KIND: Record<DirKind, { label: string; icon: ReactNode; color: string; bg: string }> = {
+  new: { label: 'New', icon: <PlusCircleFilled />, color: '#2f7d4f', bg: '#e8f3ec' },
+  update: { label: 'Changed', icon: <EditFilled />, color: '#2c5d8a', bg: '#e8eff6' },
+  same: { label: 'Same as app', icon: <CheckCircleFilled />, color: '#6b6b62', bg: '#efefe9' },
   dup: { label: 'Repeated in file', icon: <CopyOutlined />, color: '#a66a10', bg: '#fbf1df' },
   error: { label: "Can't read", icon: <WarningFilled />, color: '#b5473a', bg: '#f8e9e6' },
 }
@@ -58,6 +67,7 @@ export default function ImportPage({ file, onDone }: { file?: File | null; onDon
   const [fileName, setFileName] = useState('')
   const [sheets, setSheets] = useState<SheetData[]>([])
   const [sheetIdx, setSheetIdx] = useState(0)
+  const [dirSheets, setDirSheets] = useState<{ kind: 'parties' | 'banks'; sheet: SheetData; headerAt: number }[]>([])
   const [mapping, setMapping] = useState<Mapping>({})
   const [remembered, setRemembered] = useState(false)
   const [ctx, setCtx] = useState<PreviewContext | null>(null)
@@ -95,7 +105,16 @@ export default function ImportPage({ file, onDone }: { file?: File | null; onDon
         setPhase({ k: 'empty', name: f.name })
         return
       }
-      setSheets(withRows)
+      const chequeSheets: SheetData[] = []
+      const dirs: typeof dirSheets = []
+      for (const s of withRows) {
+        const h = detectHeaderRow(s.rows.map((r) => r.cells))
+        const kind = classifySheet(s.name, s.rows[h].cells.map((c) => cellText(c).trim()))
+        if (kind === 'cheques') chequeSheets.push(s)
+        else dirs.push({ kind, sheet: s, headerAt: h })
+      }
+      setDirSheets(dirs)
+      setSheets(chequeSheets)
       setSheetIdx(0)
       setDecisions(new Map())
       setFilter('all')
@@ -181,8 +200,28 @@ export default function ImportPage({ file, onDone }: { file?: File | null; onDon
         </Empty>
       )}
 
+      {phase.k === 'preview' && !sheet && (
+        <div className="flex flex-col gap-4" data-testid="import-preview">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <FileExcelOutlined /> <b>{fileName}</b>
+            <span className="text-muted">no cheque sheet in this file</span>
+            <Button size="small" onClick={() => setPhase({ k: 'pick' })}>
+              Other file
+            </Button>
+          </div>
+          {ctx &&
+            dirSheets.map((d) => (
+              <DirectorySection key={d.sheet.name} d={d} ctx={ctx} onWritten={(fresh) => setCtx({ ...ctx, ...fresh })} />
+            ))}
+        </div>
+      )}
+
       {phase.k === 'preview' && preview && sheet && (
         <div className="flex flex-col gap-4" data-testid="import-preview">
+          {ctx &&
+            dirSheets.map((d) => (
+              <DirectorySection key={d.sheet.name} d={d} ctx={ctx} onWritten={(fresh) => setCtx({ ...ctx, ...fresh })} />
+            ))}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <FileExcelOutlined /> <b>{fileName}</b>
             {sheets.length > 1 && (
@@ -296,6 +335,157 @@ export default function ImportPage({ file, onDone }: { file?: File | null; onDon
 
       {phase.k === 'result' && <ResultView summary={phase.summary} onDone={onDone} onAgain={() => setPhase({ k: 'pick' })} />}
     </div>
+  )
+}
+
+function DirectorySection({
+  d,
+  ctx,
+  onWritten,
+}: {
+  d: { kind: 'parties' | 'banks'; sheet: SheetData; headerAt: number }
+  ctx: PreviewContext
+  onWritten: (fresh: { parties: PreviewContext['parties']; banks: PreviewContext['banks'] }) => void
+}) {
+  const [state, setState] = useState<{ k: 'preview' } | { k: 'writing'; done: number; total: number } | { k: 'done'; results: DirResult[] }>({ k: 'preview' })
+  const headers = d.sheet.rows[d.headerAt].cells.map((c) => cellText(c).trim())
+  const p: DirPreview = useMemo(
+    () => buildDirectoryPreview(d.kind, d.sheet.name, headers, d.sheet.rows.slice(d.headerAt + 1), ctx),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [d, ctx.parties, ctx.banks],
+  )
+  const writes = dirRowsToWrite(p)
+  const plural = (n: number) => (d.kind === 'parties' ? (n === 1 ? 'party' : 'parties') : n === 1 ? 'bank' : 'banks')
+  const fieldNames = d.kind === 'parties' ? 'phone and address' : 'colour'
+
+  function confirm() {
+    Modal.confirm({
+      title: `Update ${writes.length} ${plural(writes.length)}?`,
+      icon: <FileExcelOutlined style={{ color: '#2f7d4f' }} />,
+      content: `${p.counts.new} new, ${p.counts.update} changed. Blank cells keep what the app has.`,
+      okText: 'Update',
+      cancelText: 'Back to preview',
+      onOk: async () => {
+        setState({ k: 'writing', done: 0, total: writes.length })
+        const results = await runDirectoryImport(p, (done, total) => setState({ k: 'writing', done, total }))
+        setState({ k: 'done', results })
+        onWritten(await reloadDirectory())
+      },
+    })
+  }
+
+  return (
+    <section className="rounded-lg border bg-white p-3" data-testid={`dir-${d.kind}`}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-semibold">
+            Sheet "{d.sheet.name}": {d.kind === 'parties' ? 'party details' : 'bank colours'}
+          </div>
+          <div className="text-sm text-muted">
+            Updates {fieldNames}. Blank cells keep what the app has.
+          </div>
+        </div>
+        {state.k === 'preview' && (
+          <Button type="primary" disabled={writes.length === 0} onClick={confirm} data-testid={`dir-${d.kind}-confirm`}>
+            Update {writes.length} {plural(writes.length)}
+          </Button>
+        )}
+      </div>
+
+      {state.k === 'writing' && <Progress percent={state.total ? Math.round((state.done / state.total) * 100) : 100} />}
+
+      {state.k === 'done' ? (
+        <div className="flex flex-col gap-1" data-testid={`dir-${d.kind}-result`}>
+          <div className="text-sm font-semibold">
+            {state.results.filter((r) => r.outcome === 'created').length} added, {state.results.filter((r) => r.outcome === 'updated').length} updated,{' '}
+            {state.results.filter((r) => r.outcome === 'failed').length} failed.
+          </div>
+          {state.results.map((r) => {
+            const o = OUTCOME[r.outcome]
+            return (
+              <div key={r.line} className="flex items-start gap-2 text-sm">
+                <span style={{ color: o.color }} title={o.label}>
+                  {o.icon}
+                </span>
+                <span className="w-14 shrink-0 text-muted">Row {r.line}</span>
+                <span>
+                  <b>{r.name}</b> — {r.message}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <>
+          <div className="mb-2 flex flex-wrap gap-2">
+            {(Object.keys(DIR_KIND) as DirKind[])
+              .filter((k) => p.counts[k] > 0)
+              .map((k) => (
+                <span key={k} className="flex items-center gap-1 rounded px-2 py-1 text-sm font-semibold" style={{ background: DIR_KIND[k].bg, color: DIR_KIND[k].color }} data-testid={`dir-${d.kind}-${k}`}>
+                  {DIR_KIND[k].icon} {DIR_KIND[k].label} {p.counts[k]}
+                </span>
+              ))}
+          </div>
+          {p.rows.length === 0 && <Empty description="No rows under the headers." />}
+          <div className="flex flex-col gap-1">
+            {p.rows
+              .filter((r) => r.kind !== 'same')
+              .map((r) => {
+                const k = DIR_KIND[r.kind]
+                return (
+                  <div key={r.line} className="rounded border p-2 text-sm" data-testid={`dir-row-${r.line}`}>
+                    <div className="flex items-center gap-2">
+                      <span style={{ color: k.color }} title={k.label}>
+                        {k.icon}
+                      </span>
+                      <span className="text-xs text-muted">Row {r.line}</span>
+                      <b>{r.name || '—'}</b>
+                      {r.kind === 'new' && d.kind === 'banks' && r.values.color && <Swatch c={r.values.color} />}
+                    </div>
+                    {r.kind === 'new' && (r.values.phone || r.values.address) && (
+                      <div className="text-muted">{[r.values.phone, r.values.address].filter(Boolean).join(' · ')}</div>
+                    )}
+                    {r.changes.map((c) => (
+                      <div key={c.field}>
+                        {c.label}:{' '}
+                        {c.field === 'color' ? (
+                          <>
+                            <Swatch c={c.from} /> → <Swatch c={c.to} />
+                          </>
+                        ) : (
+                          <>
+                            <s className="text-muted">{c.from || '—'}</s> → <b>{c.to}</b>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                    {r.kind === 'dup' && <div className="text-muted">Same name as row {r.dupOf}; only the first is used.</div>}
+                    {r.reasons.map((x) => (
+                      <div key={x} style={{ color: DIR_KIND.error.color }}>
+                        {x}
+                      </div>
+                    ))}
+                    {r.notes.map((x) => (
+                      <div key={x} className="text-muted">
+                        {x}
+                      </div>
+                    ))}
+                  </div>
+                )
+              })}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function Swatch({ c }: { c: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 align-middle">
+      <span className="inline-block h-4 w-4 rounded-full border" style={{ background: c }} aria-hidden />
+      <code className="text-xs">{c}</code>
+    </span>
   )
 }
 
