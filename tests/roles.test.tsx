@@ -41,7 +41,8 @@ function as(role: 'admin' | 'agent', ui: ReactElement) {
 }
 
 async function cardFor(text: string) {
-  await screen.findAllByTestId('cheque-widget')
+  await screen.findByTestId('today')
+  await userEvent.click(await screen.findByText('All'))
   await userEvent.clear(screen.getByPlaceholderText('Party or cheque no'))
   await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), text)
   await waitFor(() => expect(screen.getAllByTestId('cheque-widget')).toHaveLength(1))

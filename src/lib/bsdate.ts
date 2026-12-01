@@ -180,3 +180,17 @@ export function formatAdAsBsLong(adIso: string): string {
     return 'BS n/a'
   }
 }
+
+/**
+ * The BS month containing an AD date, as an AD range for filtering.
+ * startAd and endAd are inclusive `YYYY-MM-DD`; label reads "Mangsir 2083".
+ */
+export function bsMonthRange(adIso: string): { startAd: string; endAd: string; label: string } {
+  const { year, month } = adToBs(adIso)
+  const days = daysInBsMonth(year, month) ?? 30
+  return {
+    startAd: bsToAd(year, month, 1),
+    endAd: bsToAd(year, month, days),
+    label: `${BS_MONTH_NAMES[month - 1]} ${year}`,
+  }
+}

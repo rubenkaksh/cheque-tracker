@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { Alert, Button, Input } from 'antd'
 import dayjs from 'dayjs'
 import { CheckOutlined, PlusOutlined, UserOutlined } from '@ant-design/icons'
@@ -41,6 +41,22 @@ export function BankSheet({
   const needle = normaliseName(q)
   const shown = banks.filter((b) => !needle || normaliseName(b.name).includes(needle))
   const exact = banks.some((b) => normaliseName(b.name) === needle)
+  // Desktop keyboard: type to filter, Up/Down to move, Enter to pick (owner 2026-12-01).
+  const [cursor, setCursor] = useState(0)
+  const at = Math.min(cursor, Math.max(shown.length - 1, 0))
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!shown.length) return
+      const next = (at + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length
+      setCursor(next)
+      document.getElementById(`bank-opt-${shown[next].id}`)?.scrollIntoView?.({ block: 'nearest' })
+    } else if (e.key === 'Enter' && shown[at]) {
+      e.preventDefault()
+      onPick(shown[at].id)
+    }
+  }
 
   async function add(kind: BankKind) {
     setError(null)
@@ -68,19 +84,30 @@ export function BankSheet({
         aria-label="Find bank"
         placeholder={canAdd ? 'Find or add a bank / SACCOS' : 'Find a bank / SACCOS'}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => {
+          setQ(e.target.value)
+          setCursor(0)
+        }}
+        onKeyDown={onKey}
+        role="combobox"
+        aria-expanded
+        aria-controls="bank-options"
+        aria-activedescendant={shown[at] ? `bank-opt-${shown[at].id}` : undefined}
         className="mb-3"
       />
       {error && <Alert type="error" showIcon message={error} className="mb-3" />}
-      <div className="flex max-h-[45vh] flex-col gap-1 overflow-y-auto" role="listbox" aria-label="Banks">
-        {shown.map((b) => (
+      <div className="flex max-h-[45vh] flex-col gap-1 overflow-y-auto" role="listbox" aria-label="Banks" id="bank-options">
+        {shown.map((b, i) => (
           <button
             key={b.id}
+            id={`bank-opt-${b.id}`}
             type="button"
             role="option"
+            data-active={i === at || undefined}
+            onMouseEnter={() => setCursor(i)}
             aria-selected={b.id === value}
             onClick={() => onPick(b.id)}
-            className="flex items-center gap-3 rounded-md px-3 py-2.5 text-left hover:bg-paper active:bg-line"
+            className="flex items-center gap-3 rounded-md px-3 py-2.5 text-left hover:bg-paper active:bg-line data-[active]:bg-paper data-[active]:ring-1 data-[active]:ring-line"
           >
             <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: bankColor(b.name, b.color) }} aria-hidden />
             <span className="flex-1 font-display text-sm font-bold uppercase tracking-[0.08em]" style={{ color: bankColor(b.name, b.color) }}>

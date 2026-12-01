@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import AgentsPage, { isWithAgent } from '../src/features/AgentsPage'
 import type { Cheque } from '../src/data/chequeRepo'
@@ -27,8 +28,11 @@ describe('AgentsPage: cheques per agent', () => {
     asAdmin(<AgentsPage />)
     const a = await screen.findByTestId('held-agent-1')
     expect(within(a).getByText('Test Mart')).toBeInTheDocument()
-    expect(within(screen.getByTestId('held-agent-2')).getByText('Test Agro')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Test Agent B/ }))
+    expect(within(await screen.findByTestId('held-agent-2')).getByText('Test Agro')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Test Agent C/ }))
     expect(screen.queryByTestId('held-agent-3')).toBeNull()
+    expect(screen.getByText('Test Agent C holds no cheques')).toBeInTheDocument()
     expect(within(screen.getByTestId('with-agents-summary')).getByText('2')).toBeInTheDocument()
   })
 })

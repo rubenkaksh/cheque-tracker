@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -66,19 +66,26 @@ describe('Agents tab and page', () => {
 
   it('lists, adds and toggles agents', async () => {
     await repo.createAgent({ email: 'a@test.invalid', password: 'longenough-pw', fullName: 'Test Agent One' })
+    // agent-2 holds a seeded cheque; the agent added below becomes agent-3 and holds none
+    await repo.createAgent({ email: 'z@test.invalid', password: 'longenough-pw', fullName: 'Test Agent Busy' })
     as('admin', <AgentsPage />)
-    expect(await screen.findByText('Test Agent One')).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: /Test Agent One/ })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add agent' }))
     const d = await dialog()
     await userEvent.type(d.getByLabelText('Full name'), 'Test Agent Two')
     await userEvent.type(d.getByLabelText('Email'), 'b@test.invalid')
     await userEvent.type(d.getByLabelText('Password'), 'longenough-pw')
     await userEvent.click(d.getByRole('button', { name: 'Add agent' }))
-    expect(await screen.findByText('Test Agent Two')).toBeInTheDocument()
-    const sw = screen.getByRole('switch', { name: 'Active Test Agent One' })
-    expect(sw).toBeChecked()
-    await userEvent.click(sw)
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Active Test Agent One' })).not.toBeChecked())
+    expect(await screen.findByRole('tab', { name: /Test Agent Two/ })).toBeInTheDocument()
+    // remove (deactivate) an agent who holds nothing, then restore them
+    await userEvent.click(screen.getByRole('tab', { name: /Test Agent Two/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Test Agent Two' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    const removed = await screen.findByTestId('removed-agents')
+    expect(within(removed).getByText('Test Agent Two')).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /Test Agent Two/ })).toBeNull()
+    await userEvent.click(within(removed).getByRole('button', { name: /Restore/ }))
+    expect(await screen.findByRole('tab', { name: /Test Agent Two/ })).toBeInTheDocument()
   })
 
   it('shows Edge Function errors readably inside the popup', async () => {
@@ -93,14 +100,16 @@ describe('Agents tab and page', () => {
     expect(await d.findByRole('alert')).toHaveTextContent('already been registered')
   })
 
-  it('cannot toggle yourself', async () => {
+  it('cannot remove yourself', async () => {
     vi.spyOn(repo, 'listAgents').mockResolvedValue([
       { id: 'u1', name: 'Test Self', active: true },
       { id: 'x2', name: 'Test Other', active: true },
     ])
     as('admin', <AgentsPage />)
-    expect(await screen.findByRole('switch', { name: 'Active Test Self' })).toBeDisabled()
-    expect(screen.getByRole('switch', { name: 'Active Test Other' })).toBeEnabled()
+    await userEvent.click(await screen.findByRole('tab', { name: /Test Self/ }))
+    expect(screen.queryByRole('button', { name: 'Remove Test Self' })).toBeNull()
+    await userEvent.click(screen.getByRole('tab', { name: /Test Other/ }))
+    expect(screen.getByRole('button', { name: 'Remove Test Other' })).toBeEnabled()
   })
 })
 
