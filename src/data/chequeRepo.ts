@@ -6,6 +6,8 @@ import type { ChequeStatus } from './transitions'
 export interface Cheque {
   id: string
   bank: string
+  /** The bank's colour (#rrggbb); tints only the bank name on the card. */
+  bankColor?: string
   party: string
   chequeNoNorm: string
   amountPaisa: bigint
@@ -36,6 +38,7 @@ export interface Bank {
   name: string
   kind?: BankKind | null
   active?: boolean
+  color?: string | null
 }
 
 export interface Party {
@@ -83,6 +86,7 @@ export interface BankPatch {
   name?: string
   kind?: BankKind
   active?: boolean
+  color?: string
 }
 
 export interface PartyPatch {
@@ -187,7 +191,7 @@ interface Row {
   next_action_date: string | null
   version: number
   agent_id: string | null
-  banks: { name: string } | null
+  banks: { name: string; color?: string | null } | null
   parties: { name: string } | null
 }
 
@@ -217,7 +221,7 @@ export const supabaseRepo: ChequeRepo = {
     const { data, error } = await sb
       .from('cheques')
       .select(
-        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name), parties(name)',
+        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color), parties(name)',
       )
       .order('maturity_date', { ascending: true })
     if (error) fail(error)
@@ -231,6 +235,7 @@ export const supabaseRepo: ChequeRepo = {
     return rows.map((r) => ({
       id: r.id,
       bank: r.banks?.name ?? '',
+      bankColor: r.banks?.color ?? undefined,
       party: r.parties?.name ?? '',
       chequeNoNorm: r.cheque_no_norm,
       amountPaisa: BigInt(r.amount_paisa),
@@ -332,7 +337,7 @@ export const supabaseRepo: ChequeRepo = {
   },
 
   async listBanks(includeInactive = false) {
-    let q = getSupabase().from('banks').select('id, name, kind, active').order('name')
+    let q = getSupabase().from('banks').select('id, name, kind, active, color').order('name')
     if (!includeInactive) q = q.eq('active', true)
     const { data, error } = await q
     if (error) fail(error)

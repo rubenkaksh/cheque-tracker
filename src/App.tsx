@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { Button, ConfigProvider, Dropdown, Layout, Menu, Spin } from 'antd'
+import { useRef, useState } from 'react'
+import { Button, ConfigProvider, Dropdown, Layout, Menu, Modal, Spin } from 'antd'
 import Dashboard from './features/Dashboard'
-import ChequeForm from './features/ChequeForm'
+import NewChequePage from './features/cheque/NewChequePage'
 import BanksPage from './features/BanksPage'
 import PartiesPage from './features/PartiesPage'
 import AgentsPage from './features/AgentsPage'
@@ -12,7 +12,26 @@ type Tab = 'dashboard' | 'new' | 'banks' | 'parties' | 'agents'
 
 function Shell() {
   const { session, role, loading, signOut } = useAuth()
-  const [tab, setTab] = useState<Tab>('dashboard')
+  const [tab, setTabNow] = useState<Tab>('dashboard')
+  const newDirty = useRef(false)
+  /** Leaving a half-filled new cheque asks first. */
+  function setTab(next: Tab) {
+    if (tab === 'new' && next !== 'new' && newDirty.current) {
+      Modal.confirm({
+        title: 'Discard this cheque?',
+        content: 'What you filled in on the new cheque will be lost.',
+        okText: 'Discard',
+        okButtonProps: { danger: true },
+        cancelText: 'Keep filling',
+        onOk: () => {
+          newDirty.current = false
+          setTabNow(next)
+        },
+      })
+      return
+    }
+    setTabNow(next)
+  }
 
   if (loading) return <Spin className="!block !mt-16" />
   if (!session) return <LoginPage />
@@ -56,8 +75,8 @@ function Shell() {
         </Dropdown>
       </Layout.Header>
       <Layout.Content>
-        {tab === 'new' && isAdmin ? (
-          <ChequeForm onAdded={() => setTab('dashboard')} />
+        {tab === 'new' ? (
+          <NewChequePage onDone={() => setTab('dashboard')} onDirtyChange={(d) => (newDirty.current = d)} />
         ) : tab === 'banks' && isAdmin ? (
           <BanksPage />
         ) : tab === 'parties' && isAdmin ? (
@@ -65,7 +84,7 @@ function Shell() {
         ) : tab === 'agents' && isAdmin ? (
           <AgentsPage />
         ) : (
-          <Dashboard />
+          <Dashboard onNew={() => setTab('new')} />
         )}
       </Layout.Content>
     </Layout>

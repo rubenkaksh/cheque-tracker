@@ -4,9 +4,7 @@ import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AgentsPage from '../src/features/AgentsPage'
 import BanksPage from '../src/features/BanksPage'
-import ChequeForm from '../src/features/ChequeForm'
 import ChequeWidget from '../src/features/ChequeWidget'
-import Dashboard from '../src/features/Dashboard'
 import PartiesPage from '../src/features/PartiesPage'
 import { setRepo, type Cheque, type ChequeRepo } from '../src/data/chequeRepo'
 import type { ChequeStatus } from '../src/data/transitions'
@@ -47,99 +45,6 @@ function as(role: 'admin' | 'agent', ui: ReactElement) {
 }
 
 const dialog = async () => within(await screen.findByRole('dialog'))
-const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-
-describe('quick-add inside the cheque form', () => {
-  let repo: ChequeRepo
-  beforeEach(() => {
-    repo = makeFakeRepo()
-    setRepo(repo)
-  })
-
-  async function typeSome() {
-    await screen.findByRole('combobox', { name: 'Bank' })
-    await userEvent.type(screen.getByPlaceholderText('e.g. 100-009'), 'KEEP-001')
-    await userEvent.type(screen.getByLabelText('Amount (NPR)'), '777')
-    await userEvent.type(screen.getByLabelText('Note'), 'keep me')
-  }
-  function expectKept() {
-    expect(screen.getByPlaceholderText('e.g. 100-009')).toHaveValue('KEEP-001')
-    expect(screen.getByLabelText('Amount (NPR)')).toHaveValue('777.00')
-    expect(screen.getByLabelText('Note')).toHaveValue('keep me')
-  }
-
-  it('adds a party from the popup, keeps typed fields and selects the new party', async () => {
-    as('admin', <ChequeForm onAdded={() => {}} />)
-    await typeSome()
-    await userEvent.click(screen.getByRole('button', { name: '+ Add party' }))
-    const d = await dialog()
-    await userEvent.type(d.getByLabelText('Party name'), 'Test Party Quick')
-    await userEvent.type(d.getByLabelText('Phone'), '9800000000')
-    await userEvent.click(d.getByRole('button', { name: 'Add party' }))
-    await closed()
-    expect(document.querySelector('input#party')).toHaveValue('Test Party Quick')
-    expectKept()
-    expect((await repo.listParties()).some((p) => p.name === 'Test Party Quick' && p.phone === '9800000000')).toBe(true)
-  })
-
-  it('adds a bank from the popup, keeps typed fields and selects the new bank', async () => {
-    as('admin', <ChequeForm onAdded={() => {}} />)
-    await typeSome()
-    await userEvent.click(screen.getByRole('button', { name: '+ Add bank' }))
-    const d = await dialog()
-    await userEvent.type(d.getByLabelText('Bank name'), 'Test Bank Quick')
-    await userEvent.click(d.getByRole('button', { name: 'Add bank' }))
-    await closed()
-    await waitFor(() => expect(screen.getByTitle('Test Bank Quick')).toBeInTheDocument())
-    expectKept()
-  })
-
-  it('admin adds an agent from the popup and it is selected', async () => {
-    as('admin', <ChequeForm onAdded={() => {}} />)
-    await typeSome()
-    await userEvent.click(screen.getByRole('button', { name: '+ Add agent' }))
-    const d = await dialog()
-    expect(d.getByText(/shown once/i)).toBeInTheDocument()
-    await userEvent.type(d.getByLabelText('Full name'), 'Test Agent Quick')
-    await userEvent.type(d.getByLabelText('Email'), 'quick@test.invalid')
-    await userEvent.type(d.getByLabelText('Password'), 'longenough-pw')
-    await userEvent.click(d.getByRole('button', { name: 'Add agent' }))
-    await closed()
-    await waitFor(() => expect(screen.getByTitle('Test Agent Quick')).toBeInTheDocument())
-    expectKept()
-  })
-
-  it('shows a duplicate error inline in the popup and keeps the popup open', async () => {
-    as('admin', <ChequeForm onAdded={() => {}} />)
-    await screen.findByRole('combobox', { name: 'Bank' })
-    await userEvent.click(screen.getByRole('button', { name: '+ Add party' }))
-    const d = await dialog()
-    await userEvent.type(d.getByLabelText('Party name'), 'test  MART')
-    await userEvent.click(d.getByRole('button', { name: 'Add party' }))
-    expect(await d.findByRole('alert')).toHaveTextContent(/duplicate party/i)
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-  })
-
-  it('cancel returns to the form unchanged', async () => {
-    as('admin', <ChequeForm onAdded={() => {}} />)
-    await typeSome()
-    await userEvent.click(screen.getByRole('button', { name: '+ Add bank' }))
-    const d = await dialog()
-    await userEvent.type(d.getByLabelText('Bank name'), 'Test Bank Never')
-    await userEvent.click(d.getByRole('button', { name: 'Cancel' }))
-    await closed()
-    expectKept()
-    expect((await repo.listBanks(true)).some((b) => b.name === 'Test Bank Never')).toBe(false)
-  })
-
-  it('agent role gets the party popup but no bank or agent popup', async () => {
-    as('agent', <ChequeForm onAdded={() => {}} />)
-    await screen.findByRole('button', { name: 'Add cheque' })
-    expect(screen.getByRole('button', { name: '+ Add party' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '+ Add agent' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '+ Add bank' })).not.toBeInTheDocument()
-  })
-})
 
 describe('Agents tab and page', () => {
   let repo: ChequeRepo
@@ -200,59 +105,6 @@ describe('Agents tab and page', () => {
 })
 
 describe('editing cheques', () => {
-  let repo: ChequeRepo
-  beforeEach(() => {
-    repo = makeFakeRepo()
-    setRepo(repo)
-  })
-
-  async function openEdit() {
-    await screen.findAllByTestId('cheque-widget')
-    await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Test Traders')
-    const card = screen.getAllByTestId('cheque-widget')[0]
-    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }))
-    const d = await dialog()
-    // Wait for the bank id to be resolved from the loaded list.
-    await waitFor(() => expect(screen.getByTitle('Test Bank Himalaya')).toBeInTheDocument())
-    return d
-  }
-
-  it('sends only the changed field with the current version and refreshes the widget', async () => {
-    const spy = vi.spyOn(repo, 'updateCheque')
-    as('admin', <Dashboard />)
-    const d = await openEdit()
-    expect(d.queryByLabelText('Status')).not.toBeInTheDocument()
-    const no = d.getByPlaceholderText('e.g. 100-009')
-    await userEvent.clear(no)
-    await userEvent.type(no, 'NEW-5555')
-    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
-    expect(spy.mock.calls[0]).toEqual(['fake-1', 1, { chequeNo: 'NEW5555' }])
-    expect(await screen.findByText('⑈NEW5555⑈')).toBeInTheDocument()
-  })
-
-  it('shows "This cheque changed, reload" on a version conflict', async () => {
-    vi.spyOn(repo, 'updateCheque').mockRejectedValue(new Error('This cheque was changed by someone else, reload'))
-    as('admin', <Dashboard />)
-    const d = await openEdit()
-    const no = d.getByPlaceholderText('e.g. 100-009')
-    await userEvent.clear(no)
-    await userEvent.type(no, 'NEW-5555')
-    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
-    expect(await screen.findByText('This cheque changed, reload')).toBeInTheDocument()
-  })
-
-  it('shows server errors readably', async () => {
-    vi.spyOn(repo, 'updateCheque').mockRejectedValue(new Error('amount cannot be below the amount already received'))
-    as('admin', <Dashboard />)
-    const d = await openEdit()
-    const no = d.getByPlaceholderText('e.g. 100-009')
-    await userEvent.clear(no)
-    await userEvent.type(no, 'NEW-5555')
-    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
-    expect(await screen.findByText('amount cannot be below the amount already received')).toBeInTheDocument()
-  })
-
   const base: Cheque = {
     id: 'w1',
     bank: 'Test Bank Himalaya',

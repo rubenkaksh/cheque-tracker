@@ -1,6 +1,7 @@
 import { addDays, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type Party, type Remark } from '../src/data/chequeRepo'
 import { ALLOWED_ROWS, transitionsFor } from '../src/data/transitions'
 import { todayKathmandu } from '../src/lib/bsdate'
+import { nextBankColor } from '../src/lib/bankColors'
 import type { ChequeStatus } from '../src/data/transitions'
 
 /** In-memory ChequeRepo for tests. Synthetic data only. role decides which transitions are legal. */
@@ -37,8 +38,8 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
     mk(6, 'Test Bank Annapurna', 'Test Agro', 99999, 0, 'with_agent', 'Test Agent B'),
   ]
   const banks: Bank[] = [
-    { id: 'b1', name: 'Test Bank Himalaya', kind: 'bank', active: true },
-    { id: 'b2', name: 'Test Bank Everest', kind: 'bank', active: true },
+    { id: 'b1', name: 'Test Bank Himalaya', kind: 'bank', active: true, color: '#174d3c' },
+    { id: 'b2', name: 'Test Bank Everest', kind: 'bank', active: true, color: '#1f5f8b' },
   ]
   const parties: Party[] = [
     { id: 'p1', name: 'Test Traders Pvt' },
@@ -68,7 +69,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       c.version += 1
     },
     async listCheques() {
-      return rows.map((r) => ({ ...r }))
+      return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined }))
     },
     async addCheque(i) {
       const bank = banks.find((b) => b.id === i.bankId)?.name ?? ''
@@ -79,6 +80,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       rows.push({
         id: `fake-${rows.length + 1}`, bank, party: i.party, chequeNoNorm: no, amountPaisa: i.amountPaisa,
         receivedDate: i.receivedDate, maturityDate: i.maturityDate, status: i.status, version: 1,
+        agentId: i.agentId ?? undefined, agent: agents.find((a) => a.id === i.agentId)?.name, note: i.note,
       })
     },
     async transitionCheque(id, to, version) {
@@ -112,7 +114,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       if (banks.some((b) => normaliseName(b.name) === normaliseName(i.name))) {
         throw new Error(`Duplicate bank: "${i.name.trim()}" already exists`)
       }
-      banks.push({ id: `b${banks.length + 1}`, name: i.name.trim(), kind: i.kind, active: true })
+      banks.push({ id: `b${banks.length + 1}`, name: i.name.trim(), kind: i.kind, active: true, color: nextBankColor(banks.map((b) => b.color)) })
     },
     async setBankActive(id, active) {
       const b = banks.find((x) => x.id === id)
@@ -163,6 +165,10 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       }
       if (patch.kind !== undefined) b.kind = patch.kind
       if (patch.active !== undefined) b.active = patch.active
+      if (patch.color !== undefined) {
+        if (!/^#[0-9a-f]{6}$/i.test(patch.color)) throw new Error('color must be a #rrggbb hex colour')
+        b.color = patch.color.toLowerCase()
+      }
     },
     async updateParty(id, patch) {
       const p = parties.find((x) => x.id === id)

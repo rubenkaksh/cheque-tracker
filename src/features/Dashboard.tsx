@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, Button, Drawer, Empty, Grid, Input, Modal, Segmented, Select, Spin, Statistic, Typography } from 'antd'
+import { Alert, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
 import { addDays, listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
 import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
 import { formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
-import ChequeForm from './ChequeForm'
 import ChequeWidget from './ChequeWidget'
 
 type Range = 'critical' | 'today' | 'overdue' | 'followup' | 'week' | 'all'
 
-export default function Dashboard() {
+export default function Dashboard({ onNew = () => {} }: { onNew?: () => void }) {
   const today = todayKathmandu()
   const { role } = useAuth()
-  const screens = Grid.useBreakpoint()
-  const [newOpen, setNewOpen] = useState(false)
   const [allowed, setAllowed] = useState<AllowedTransition[]>([])
   const [all, setAll] = useState<Cheque[]>([])
   const [loading, setLoading] = useState(true)
@@ -48,16 +45,6 @@ export default function Dashboard() {
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
     allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
 
-  const newForm = (
-    <ChequeForm
-      embedded
-      onAdded={() => {
-        setNewOpen(false)
-        void load()
-      }}
-    />
-  )
-
   const open = all.filter((c) => !isTerminal(c.status))
   const dueToday = open.filter((c) => c.maturityDate === today).length
   const overdueCount = open.filter((c) => c.maturityDate < today).length
@@ -90,19 +77,10 @@ export default function Dashboard() {
         <Typography.Title level={2} style={{ marginBottom: 0 }}>
           Dashboard
         </Typography.Title>
-        <Button type="primary" size="large" onClick={() => setNewOpen(true)}>
+        <Button type="primary" size="large" onClick={onNew}>
           New cheque
         </Button>
       </div>
-      {screens.md ? (
-        <Modal title="New cheque" open={newOpen} onCancel={() => setNewOpen(false)} footer={null} destroyOnHidden>
-          {newForm}
-        </Modal>
-      ) : (
-        <Drawer title="New cheque" open={newOpen} onClose={() => setNewOpen(false)} size="large" placement="bottom" destroyOnHidden>
-          {newForm}
-        </Drawer>
-      )}
       <div data-testid="today" className="mb-4 text-muted">
         Today: {formatAdAsBs(today)} ({formatBsAd(today)})
       </div>

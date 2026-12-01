@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
+import { fillNewCheque } from './cheque'
 
 // Local stack only. Seeded users: admin.dev / agent.dev @test.invalid. Password from E2E_PASSWORD.
 const password = process.env.E2E_PASSWORD ?? ''
@@ -39,30 +40,12 @@ async function login(page: Page, email: string) {
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 }
 
-async function fillNewCheque(page: Page, opts: { bank: string; party: string; no: string; admin: boolean }) {
-  await page.getByRole('button', { name: 'New cheque', exact: true }).click()
-  const dlg = page.getByRole('dialog')
-  await expect(dlg).toBeVisible()
-  if (!opts.admin) {
-    await expect(dlg.getByLabel('Status')).toHaveCount(0)
-    await expect(dlg.getByLabel('Agent')).toHaveCount(0)
-  }
-  await dlg.getByLabel('Bank', { exact: true }).click()
-  await page.getByTitle(opts.bank).click()
-  await dlg.locator('input#party').fill(opts.party)
-  await dlg.getByPlaceholder('e.g. 100-009').fill(opts.no)
-  await dlg.getByLabel('Amount (NPR)').fill('12345')
-  // BS date field: the Today button sets Kathmandu today (maturity = due today).
-  await dlg.getByRole('button', { name: 'Maturity date: set to today' }).click()
-  await dlg.getByRole('button', { name: 'Add cheque' }).click({ timeout: 2000 }).catch(() => {})
-  await expect(dlg).toBeHidden()
-}
-
 test('admin creates a cheque from the dashboard New cheque button', async ({ page }) => {
   test.skip(!password, 'E2E_PASSWORD not set')
   const id = Date.now().toString().slice(-6)
   const party = `Test Party Roles ${id}`
   await login(page, 'admin.dev@test.invalid')
+  await page.getByRole('button', { name: 'New cheque', exact: true }).click()
   await fillNewCheque(page, { bank: 'Test Bank Alpha', party, no: `ADM${id}`, admin: true })
   await expect(page.getByTestId('cheque-widget').filter({ hasText: party })).toBeVisible()
 })
@@ -76,6 +59,10 @@ test('agent sees own cheques only, creates one, and records a cash receipt', asy
   await expect(page.getByRole('menuitem')).toHaveCount(1)
   await expect(page.getByRole('menuitem', { name: 'Dashboard' })).toBeVisible()
 
+  await page.getByRole('button', { name: 'New cheque', exact: true }).click()
+  // Agents: status is fixed to With agent and the agent line is their own, not tappable.
+  await expect(page.getByTestId('status-chip')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Agent', exact: true })).toHaveCount(0)
   await fillNewCheque(page, { bank: 'Test Bank Alpha', party, no, admin: false })
   const card = page.getByTestId('cheque-widget').filter({ hasText: party })
   await expect(card).toBeVisible()
