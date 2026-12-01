@@ -6,6 +6,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig(({ mode }) => ({
   base: loadEnv(mode, '.', 'VITE_').VITE_BASE || '/',
+  // the Excel import's test fixture is loaded as an inline asset
+  assetsInclude: ['**/*.xlsx'],
   plugins: [
     react(),
     tailwindcss(),

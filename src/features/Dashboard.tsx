@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
-import { AppstoreOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, FileExcelOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { ACCEPT } from './import/readWorkbook'
 import { addDays, listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
 import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
@@ -28,9 +29,17 @@ function writeLayout(layout: Layout) {
   }
 }
 
-export default function Dashboard({ onNew = () => {} }: { onNew?: () => void }) {
+export default function Dashboard({
+  onNew = () => {},
+  onImport,
+}: {
+  onNew?: () => void
+  /** Admin only: the chosen spreadsheet opens the import preview. */
+  onImport?: (file: File) => void
+}) {
   const today = todayKathmandu()
   const { role } = useAuth()
+  const fileInput = useRef<HTMLInputElement>(null)
   const [layout, setLayout] = useState<Layout>(readLayout)
   useEffect(() => {
     writeLayout(layout)
@@ -113,6 +122,25 @@ export default function Dashboard({ onNew = () => {} }: { onNew?: () => void }) 
               ]}
             />
           </div>
+          {role === 'admin' && onImport && (
+            <>
+              <Button size="large" icon={<FileExcelOutlined style={{ color: '#2f7d4f' }} />} onClick={() => fileInput.current?.click()} data-testid="import-excel" aria-label="Import from Excel file" title="Import from Excel">
+                <span className="hidden sm:inline">Import from Excel</span>
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPT}
+                className="hidden"
+                aria-label="Import from Excel"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) onImport(f)
+                }}
+              />
+            </>
+          )}
           <Button type="primary" size="large" onClick={onNew}>
             New cheque
           </Button>

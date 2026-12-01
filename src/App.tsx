@@ -5,15 +5,18 @@ import NewChequePage from './features/cheque/NewChequePage'
 import BanksPage from './features/BanksPage'
 import PartiesPage from './features/PartiesPage'
 import AgentsPage from './features/AgentsPage'
+import ImportPage from './features/import/ImportPage'
 import LoginPage from './features/LoginPage'
 import { AuthProvider, useAuth } from './lib/auth'
 
-type Tab = 'dashboard' | 'new' | 'banks' | 'parties' | 'agents'
+/** 'import' is reached from the dashboard's Import button, not from the menu. */
+type Tab = 'dashboard' | 'new' | 'banks' | 'parties' | 'agents' | 'import'
 
 function Shell() {
   const { session, role, loading, signOut } = useAuth()
   const [tab, setTabNow] = useState<Tab>('dashboard')
   const newDirty = useRef(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
   /** Leaving a half-filled new cheque asks first. */
   function setTab(next: Tab) {
     if (tab === 'new' && next !== 'new' && newDirty.current) {
@@ -83,8 +86,16 @@ function Shell() {
           <PartiesPage />
         ) : tab === 'agents' && isAdmin ? (
           <AgentsPage />
+        ) : tab === 'import' && isAdmin ? (
+          <ImportPage file={importFile} onDone={() => setTab('dashboard')} />
         ) : (
-          <Dashboard onNew={() => setTab('new')} />
+          <Dashboard
+            onNew={() => setTab('new')}
+            onImport={(f) => {
+              setImportFile(f)
+              setTab('import')
+            }}
+          />
         )}
       </Layout.Content>
     </Layout>
