@@ -6,7 +6,6 @@ import Dashboard from '../src/features/Dashboard'
 import { setRepo, type ChequeRepo } from '../src/data/chequeRepo'
 import { ALLOWED_ROWS, isMatured } from '../src/data/transitions'
 import { AuthContext } from '../src/lib/auth'
-import { todayKathmandu } from '../src/lib/bsdate'
 import { makeFakeRepo } from './fakeRepo'
 
 function as(role: 'admin' | 'agent', ui: ReactElement) {
