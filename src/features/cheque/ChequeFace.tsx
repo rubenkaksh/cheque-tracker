@@ -42,7 +42,7 @@ const id = (_f: FieldId, d: ReactNode) => d
 
 /**
  * The cheque as paper: bank name on a banner shrink-wrapped to it (bank colour), above the date, received date in a hand font,
- * Pay line, custody + amount box, MICR number, remark, maturity footer. Shared by the dashboard card
+ * Party line, custody + amount box, MICR number, remark, maturity footer. Shared by the dashboard card
  * (read and inline edit) and the create page.
  */
 export default function ChequeFace({ v, slot = id, blanks = false, flags, statusTag, custodyFallback, custody, extra, footerRight, corner }: Props) {
@@ -96,7 +96,7 @@ export default function ChequeFace({ v, slot = id, blanks = false, flags, status
       </div>
 
       <div className="mt-3 flex items-baseline gap-2 pl-1 text-sm">
-        <span className="text-muted">Pay</span>
+        <span className="text-muted">Party</span>
         <div className="min-w-0 flex-1 border-b border-dotted border-muted/60 font-medium">
           {slot('party', <span data-testid="party-name">{b('party', v.party, v.party)}</span>)}
         </div>

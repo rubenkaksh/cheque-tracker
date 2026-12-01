@@ -1,30 +1,51 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Empty, Statistic, Switch, Table, Tag } from 'antd'
-import { listAgents, listCheques, setAgentActive, type Agent, type Cheque } from '../data/chequeRepo'
-import { colorFor, labelFor } from '../data/transitions'
+import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Tag } from 'antd'
+import { CreditCardOutlined, DeleteOutlined, TableOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
+import {
+  listAgents,
+  listAllowedTransitions,
+  listCheques,
+  setAgentActive,
+  type Agent,
+  type AllowedTransition,
+  type Cheque,
+} from '../data/chequeRepo'
+import { isTerminal, type ChequeStatus } from '../data/transitions'
 import { useAuth } from '../lib/auth'
-import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
+import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
+import ChequeTable from './ChequeTable'
+import ChequeWidget from './ChequeWidget'
 import Popup from './Popup'
 import QuickAddAgent from './QuickAddAgent'
 import { agentMissing, isWithAgent } from './custody'
 
 export { isWithAgent } from './custody'
 
+type View = 'holding' | 'month'
+
 interface AgentRow extends Agent {
   held: Cheque[]
   heldPaisa: bigint
 }
 
+/**
+ * Owner 2026-12-01: agents as chips; picking one shows that agent's cheques,
+ * as cards (what they hold now, daily work) or as a table (this month's cheques).
+ * Removing an agent deactivates them (history keeps their name); restore brings them back.
+ */
 export default function AgentsPage() {
-  const { session } = useAuth()
+  const { session, role } = useAuth()
   const selfId = session?.user.id
   const today = todayKathmandu()
+  const month = bsMonthRange(today)
   const [agents, setAgents] = useState<Agent[]>([])
   const [cheques, setCheques] = useState<Cheque[]>([])
+  const [allowed, setAllowed] = useState<AllowedTransition[]>([])
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const [expanded, setExpanded] = useState<React.Key[] | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  const [view, setView] = useState<View>('holding')
 
   const reload = useCallback(async () => {
     try {
@@ -40,6 +61,9 @@ export default function AgentsPage() {
 
   useEffect(() => {
     void reload()
+    listAllowedTransitions()
+      .then(setAllowed)
+      .catch(() => setAllowed([]))
   }, [reload])
 
   const rows: AgentRow[] = useMemo(
@@ -54,19 +78,26 @@ export default function AgentsPage() {
         .sort((x, y) => y.held.length - x.held.length || x.name.localeCompare(y.name)),
     [agents, cheques],
   )
+  const active = rows.filter((r) => r.active !== false)
+  const removed = rows.filter((r) => r.active === false)
 
-  // with_agent cheques nobody is named on: they belong to no row, so list them on their own
+  // with_agent cheques nobody is named on: they belong to no chip, so list them on their own
   const unassigned = useMemo(() => cheques.filter(agentMissing), [cheques])
 
   const totalCount = rows.reduce((s, r) => s + r.held.length, 0)
   const totalPaisa = rows.reduce((s, r) => s + r.heldPaisa, 0n)
-  // Open every agent who holds cheques until the user collapses one.
-  const expandedKeys = expanded ?? rows.filter((r) => r.held.length > 0).map((r) => r.id)
+  const current = active.find((r) => r.id === picked) ?? active[0]
+  const monthRows = current
+    ? cheques.filter((c) => c.agentId === current.id && c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)
+    : []
 
-  async function toggle(a: Agent, active: boolean) {
+  const movesFor = (from: ChequeStatus): ChequeStatus[] =>
+    allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
+
+  async function setActive(a: Agent, on: boolean) {
     setError(null)
     try {
-      await setAgentActive(a.id, active)
+      await setAgentActive(a.id, on)
       await reload()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update agent')
@@ -74,7 +105,7 @@ export default function AgentsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-3 sm:p-6">
+    <div className="mx-auto max-w-5xl p-3 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="font-display text-2xl font-bold">Agents</h2>
         <Button type="primary" onClick={() => setAdding(true)}>
@@ -110,72 +141,119 @@ export default function AgentsPage() {
           }
         />
       )}
-      <Table<AgentRow>
-        rowKey="id"
-        size="small"
-        pagination={false}
-        dataSource={rows}
-        scroll={{ x: true }}
-        expandable={{
-          expandedRowKeys: expandedKeys,
-          onExpandedRowsChange: (keys) => setExpanded([...keys]),
-          rowExpandable: (r) => r.held.length > 0,
-          expandedRowRender: (r) => (
-            <ul className="m-0 list-none p-0" data-testid={`held-${r.id}`}>
-              {r.held.map((c) => {
-                const overdue = c.maturityDate <= today
-                return (
-                  <li key={c.id} className="flex items-start justify-between gap-3 border-b border-black/5 py-2 last:border-0">
-                    <div className="min-w-0">
-                      <div className="font-semibold">{c.party}</div>
-                      <div className="text-xs opacity-70">
-                        {c.bank} · <span className="font-mono">{c.chequeNoNorm}</span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-                        <Tag color={colorFor(c.status)} className="m-0">
-                          {labelFor(c.status)}
-                        </Tag>
-                        <span className={overdue ? 'font-semibold text-red-600' : 'opacity-70'}>
-                          {overdue ? 'Matured' : 'Matures'} {formatAdAsBs(c.maturityDate)}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="whitespace-nowrap font-mono">{formatNpr(Number(c.amountPaisa))}</div>
-                  </li>
-                )
-              })}
-            </ul>
-          ),
-        }}
-        locale={{ emptyText: <Empty description="No agents yet" /> }}
-        columns={[
-          { title: 'Name', dataIndex: 'name' },
-          {
-            title: 'Cheques held',
-            key: 'held',
-            align: 'right',
-            render: (_, r) => r.held.length,
-          },
-          {
-            title: 'Amount',
-            key: 'amount',
-            align: 'right',
-            render: (_, r) => (r.held.length ? formatNpr(Number(r.heldPaisa)) : '–'),
-          },
-          {
-            title: 'Active',
-            dataIndex: 'active',
-            render: (a: boolean | undefined, row) => (
-              <Switch
-                checked={a ?? true}
-                disabled={row.id === selfId}
-                aria-label={`Active ${row.name}`}
-                onChange={(c) => void toggle(row, c)}
+
+      {active.length === 0 ? (
+        <Empty description="No agents yet" />
+      ) : (
+        <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Agents" data-testid="agent-chips">
+          {active.map((r) => {
+            const on = r.id === current?.id
+            return (
+              <button
+                key={r.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                data-testid={`agent-chip-${r.id}`}
+                onClick={() => setPicked(r.id)}
+                className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                  on ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:border-ink/40'
+                }`}
+              >
+                <UserOutlined aria-hidden />
+                <span className="font-semibold">{r.name}</span>
+                <span
+                  className={`min-w-5 rounded-full px-1.5 text-center font-mono text-xs ${on ? 'bg-white/20' : r.held.length ? 'bg-paper' : 'opacity-50'}`}
+                  aria-label={`${r.held.length} held`}
+                >
+                  {r.held.length}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {current && (
+        <section data-testid={`agent-panel-${current.id}`} className="rounded-lg border border-line bg-white p-3 sm:p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-display text-lg font-bold">{current.name}</div>
+              <div className="text-xs text-muted">
+                Holds {current.held.length} cheque{current.held.length === 1 ? '' : 's'}
+                {current.held.length > 0 && ` · ${formatNpr(Number(current.heldPaisa))}`}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Segmented<View>
+                aria-label="Agent view"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: 'holding', icon: <CreditCardOutlined />, label: 'Holding now' },
+                  { value: 'month', icon: <TableOutlined />, label: `This month` },
+                ]}
               />
-            ),
-          },
-        ]}
-      />
+              {current.id !== selfId && (
+                <Popconfirm
+                  title={`Remove ${current.name}?`}
+                  description={
+                    current.held.length
+                      ? `${current.name} still holds ${current.held.length} cheque${current.held.length === 1 ? '' : 's'}. Hand them to someone else first.`
+                      : 'They leave the agent lists and can no longer be handed cheques. Past cheques keep their name.'
+                  }
+                  okText="Remove"
+                  okButtonProps={{ danger: true, disabled: current.held.length > 0 }}
+                  onConfirm={() => void setActive(current, false)}
+                >
+                  <Button danger icon={<DeleteOutlined />} aria-label={`Remove ${current.name}`}>
+                    <span className="hidden sm:inline">Remove</span>
+                  </Button>
+                </Popconfirm>
+              )}
+            </div>
+          </div>
+          {view === 'holding' ? (
+            current.held.length === 0 ? (
+              <Empty description={`${current.name} holds no cheques`} />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid={`held-${current.id}`}>
+                {current.held.map((c) => (
+                  <ChequeWidget
+                    key={c.id}
+                    cheque={c}
+                    overdue={!isTerminal(c.status) && c.maturityDate < today}
+                    allowedTo={movesFor(c.status)}
+                    onChanged={() => void reload()}
+                  />
+                ))}
+              </div>
+            )
+          ) : (
+            <div data-testid={`month-${current.id}`}>
+              <div className="mb-2 text-xs text-muted">Cheques maturing in {month.label}</div>
+              <ChequeTable cheques={monthRows} showAgent={false} />
+            </div>
+          )}
+        </section>
+      )}
+
+      {removed.length > 0 && (
+        <div className="mt-6" data-testid="removed-agents">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Removed agents</div>
+          <div className="flex flex-wrap gap-2">
+            {removed.map((r) => (
+              <Tag key={r.id} className="m-0 flex items-center gap-2 py-1">
+                <span className="line-through opacity-70">{r.name}</span>
+                <Button size="small" type="link" icon={<UndoOutlined />} onClick={() => void setActive(r, true)}>
+                  Restore
+                </Button>
+              </Tag>
+            ))}
+          </div>
+        </div>
+      )}
+
       <Popup title="Add agent" open={adding} onClose={() => setAdding(false)}>
         <QuickAddAgent
           onCancel={() => setAdding(false)}

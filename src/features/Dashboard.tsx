@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
 import { AppstoreOutlined, FileExcelOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { ACCEPT } from './import/readWorkbook'
-import { addDays, listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
+import { listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
 import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
-import { formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
+import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
+import ChequeTable from './ChequeTable'
 import ChequeWidget from './ChequeWidget'
 
-type Range = 'critical' | 'today' | 'overdue' | 'followup' | 'week' | 'all'
+// Owner 2026-12-01: 'Critical today' and 'This week' replaced by 'This month', shown as a table.
+type Range = 'today' | 'overdue' | 'followup' | 'month' | 'all'
 type Layout = 'list' | 'grid'
 
 const LAYOUT_KEY = 'ct.dashboard.layout'
@@ -48,7 +50,7 @@ export default function Dashboard({
   const [all, setAll] = useState<Cheque[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [range, setRange] = useState<Range>('critical')
+  const [range, setRange] = useState<Range>('today')
   const [status, setStatus] = useState<ChequeStatus | undefined>()
   const [bank, setBank] = useState<string | undefined>()
   const [q, setQ] = useState('')
@@ -84,16 +86,15 @@ export default function Dashboard({
   const followUpCount = open.filter((c) => c.nextActionDate && c.nextActionDate <= today).length
   const banks = Array.from(new Set(all.map((c) => c.bank))).sort()
 
-  const weekEnd = addDays(today, 6)
+  const month = bsMonthRange(today)
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
   const rows: Cheque[] = all
     .filter((c) => {
       const o = !isTerminal(c.status)
-      if (range === 'critical' && !(o && c.maturityDate <= today)) return false
       if (range === 'today' && !(o && c.maturityDate === today)) return false
       if (range === 'overdue' && !(o && c.maturityDate < today)) return false
       if (range === 'followup' && !(o && c.nextActionDate && c.nextActionDate <= today)) return false
-      if (range === 'week' && !(o && c.maturityDate >= today && c.maturityDate <= weekEnd)) return false
+      if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
       if (status && c.status !== status) return false
       if (bank && c.bank !== bank) return false
       if (needle) {
@@ -111,7 +112,7 @@ export default function Dashboard({
           Dashboard
         </Typography.Title>
         <div className="flex items-center gap-2">
-          <div className="hidden lg:block" data-testid="layout-toggle">
+          <div className={range === 'month' ? 'hidden' : 'hidden lg:block'} data-testid="layout-toggle">
             <Segmented<Layout>
               aria-label="Card layout"
               value={layout}
@@ -162,11 +163,10 @@ export default function Dashboard({
             value={range}
             onChange={setRange}
             options={[
-              { label: 'Critical today', value: 'critical' },
               { label: 'Due today', value: 'today' },
               { label: 'Overdue', value: 'overdue' },
               { label: `Follow-ups due (${followUpCount})`, value: 'followup' },
-              { label: 'This week', value: 'week' },
+              { label: `This month (${month.label})`, value: 'month' },
               { label: 'All', value: 'all' },
             ]}
           />
@@ -208,6 +208,8 @@ export default function Dashboard({
         />
       ) : loading && all.length === 0 ? (
         <Spin className="!block !my-8" />
+      ) : range === 'month' ? (
+        <ChequeTable cheques={rows} showAgent />
       ) : rows.length === 0 ? (
         <Empty description="No cheques match" />
       ) : (
