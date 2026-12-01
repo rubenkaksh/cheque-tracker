@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { editChequeNo, fillNewCheque } from './cheque'
 
 // Local stack only. Admin password from env (E2E_PASSWORD).
 const password = process.env.E2E_PASSWORD ?? ''
@@ -11,33 +12,12 @@ async function loginAdmin(page: Page) {
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 }
 
-/** Creates a cheque on the New cheque tab, adding the bank and party from the popups. */
+/** Creates a cheque on the New cheque page, adding the bank from the bank sheet; the party is new by name. */
 async function createWithQuickAdd(page: Page, id: string) {
   const bank = `Test Bank QA ${id}`
   const party = `Test Party QA ${id}`
   await page.getByRole('menuitem', { name: 'New cheque' }).click()
-  await page.getByPlaceholder('e.g. 100-009').fill(`QA${id}`)
-  await page.getByLabel('Amount (NPR)').fill('4321')
-
-  await page.getByRole('button', { name: '+ Add bank' }).click()
-  const bankDialog = page.getByRole('dialog')
-  await bankDialog.getByLabel('Bank name').fill(bank)
-  await bankDialog.getByRole('button', { name: 'Add bank' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByTitle(bank)).toBeVisible()
-
-  await page.getByRole('button', { name: '+ Add party' }).click()
-  const partyDialog = page.getByRole('dialog')
-  await partyDialog.getByLabel('Party name').fill(party)
-  await partyDialog.getByRole('button', { name: 'Add party' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('input#party')).toHaveValue(party)
-
-  // Typed fields survived both popups.
-  await expect(page.getByPlaceholder('e.g. 100-009')).toHaveValue(`QA${id}`)
-  await page.getByRole('button', { name: 'Maturity date: set to today' }).click()
-  await page.getByRole('button', { name: 'Add cheque' }).click()
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await fillNewCheque(page, { bank, party, no: `QA${id}`, amount: '4321', admin: true, newBank: true })
   return { bank, party }
 }
 
@@ -57,11 +37,7 @@ test('admin edits a cheque number and sees it on the widget', async ({ page }) =
   await loginAdmin(page)
   const { party } = await createWithQuickAdd(page, id)
   const widget = page.getByTestId('cheque-widget').filter({ hasText: party })
-  await widget.getByRole('button', { name: 'Edit' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.getByPlaceholder('e.g. 100-009')).toHaveValue(`QA${id}`)
-  await dialog.getByPlaceholder('e.g. 100-009').fill(`ED${id}`)
-  await dialog.getByRole('button', { name: 'Save changes' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(widget).toContainText(`QA${id}`)
+  await editChequeNo(page, party, `ED${id}`)
   await expect(page.getByTestId('cheque-widget').filter({ hasText: party })).toContainText(`ED${id}`)
 })

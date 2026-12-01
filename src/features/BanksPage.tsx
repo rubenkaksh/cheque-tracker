@@ -1,12 +1,34 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Select, Switch, Table } from 'antd'
 import { listBanks, setBankActive, updateBank, type Bank, type BankKind } from '../data/chequeRepo'
+import { BANK_PALETTE, bankColor } from '../lib/bankColors'
 import Popup from './Popup'
 import QuickAddBank from './QuickAddBank'
 
 interface EditValues {
   name?: string
   kind?: BankKind
+  color?: string
+}
+
+/** The palette as round swatches; tints the bank name on every cheque. */
+function ColorSwatches({ value, onChange }: { value?: string; onChange?: (c: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Bank colour">
+      {BANK_PALETTE.map((c) => (
+        <button
+          key={c}
+          type="button"
+          role="radio"
+          aria-checked={value === c}
+          aria-label={`Colour ${c}`}
+          onClick={() => onChange?.(c)}
+          className={`h-8 w-8 rounded-full border-2 ${value === c ? 'border-ink ring-2 ring-offset-2 ring-ink/30' : 'border-white'}`}
+          style={{ background: c }}
+        />
+      ))}
+    </div>
+  )
 }
 
 function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => void; onCancel: () => void }) {
@@ -18,7 +40,11 @@ function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => 
     setError(null)
     setSaving(true)
     try {
-      await updateBank(bank.id, { name: (v.name ?? '').trim(), kind: v.kind ?? 'bank' })
+      await updateBank(bank.id, {
+        name: (v.name ?? '').trim(),
+        kind: v.kind ?? 'bank',
+        ...(v.color && v.color !== bank.color ? { color: v.color } : {}),
+      })
       onSaved()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update bank')
@@ -32,7 +58,7 @@ function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => 
       name="editBank"
       form={form}
       layout="vertical"
-      initialValues={{ name: bank.name, kind: bank.kind ?? 'bank' }}
+      initialValues={{ name: bank.name, kind: bank.kind ?? 'bank', color: bank.color ?? bankColor(bank.name) }}
       onFinish={onFinish}
     >
       {error && <Alert type="error" showIcon message={error} className="mb-4" />}
@@ -50,6 +76,21 @@ function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => 
             { value: 'saccos', label: 'SACCOS' },
           ]}
         />
+      </Form.Item>
+      <Form.Item label="Colour (bank name on cheques)" name="color">
+        <ColorSwatches />
+      </Form.Item>
+      <Form.Item noStyle shouldUpdate>
+        {({ getFieldValue }) => (
+          <div className="mb-4 rounded border border-line bg-[#fbf8ee] px-3 py-2">
+            <span
+              className="font-display text-[13px] font-extrabold uppercase tracking-[0.12em]"
+              style={{ color: getFieldValue('color') }}
+            >
+              {getFieldValue('name') || bank.name}
+            </span>
+          </div>
+        )}
       </Form.Item>
       <div className="flex gap-2">
         <Button type="primary" htmlType="submit" loading={saving}>
@@ -102,7 +143,18 @@ export default function BanksPage() {
         dataSource={banks}
         scroll={{ x: true }}
         columns={[
-          { title: 'Name', dataIndex: 'name' },
+          {
+            title: 'Name',
+            dataIndex: 'name',
+            render: (n: string, b) => (
+              <span className="inline-flex items-center gap-2">
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: bankColor(n, b.color) }} aria-hidden />
+                <span className="font-semibold" style={{ color: bankColor(n, b.color) }}>
+                  {n}
+                </span>
+              </span>
+            ),
+          },
           { title: 'Kind', dataIndex: 'kind', render: (k: string | null) => (k === 'saccos' ? 'SACCOS' : k === 'bank' ? 'Bank' : '') },
           {
             title: 'Active',
