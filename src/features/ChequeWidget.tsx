@@ -390,7 +390,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
   const token = (
     <div className="w-44 overflow-hidden rounded-md border border-line bg-[#fbf8ee] shadow-card">
       <div className="px-2 pt-1.5">
-        <BankBanner name={cheque.bank} color={cheque.bankColor} small />
+        <BankBanner name={cheque.bank} color={cheque.bankColor} kind={cheque.bankKind} small />
       </div>
       <div className="px-2 py-1.5">
         <div className="truncate text-xs font-medium">{cheque.party}</div>
@@ -493,7 +493,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
                 canAddAgent
                 onBankAdded={(b) => setLists((l) => ({ ...l, banks: [...l.banks, b] }))}
                 onAgentAdded={(a) => setLists((l) => ({ ...l, agents: [...l.agents, a] }))}
-                fallback={{ bank: cheque.bank, bankColor: cheque.bankColor, agent: cheque.agent }}
+                fallback={{ bank: cheque.bank, bankColor: cheque.bankColor, bankKind: cheque.bankKind, agent: cheque.agent }}
                 flags={flags}
                 statusTag={statusTag}
                 extra={followUp}
@@ -515,6 +515,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
               v={{
                 bank: cheque.bank,
                 bankColor: cheque.bankColor,
+                bankKind: cheque.bankKind,
                 party: cheque.party,
                 amountText: formatNpr(Number(cheque.amountPaisa)),
                 chequeNo: cheque.chequeNoNorm,

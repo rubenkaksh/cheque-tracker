@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatAdAsBs, formatAdAsBsLong, formatBsAd } from '../../lib/bsdate'
+import type { BankKind } from '../../data/chequeRepo'
 import BankBanner from './BankBanner'
 import { Blank } from './Slot'
 import type { FieldId } from './fields'
@@ -7,6 +8,7 @@ import type { FieldId } from './fields'
 export interface FaceValues {
   bank?: string
   bankColor?: string | null
+  bankKind?: BankKind | null
   party?: string
   /** Already formatted, e.g. "Rs 1,250.00". */
   amountText?: string
@@ -58,7 +60,7 @@ export default function ChequeFace({ v, slot = id, blanks = false, flags, status
             'bank',
             // Banner shrink-wrapped to the name, in the bank's colour; wraps rather than clips.
             v.bank ? (
-              <BankBanner name={v.bank} color={v.bankColor} testId="bank-name" />
+              <BankBanner name={v.bank} color={v.bankColor} kind={v.bankKind} testId="bank-name" />
             ) : blanks ? (
               <span
                 data-testid="bank-name"

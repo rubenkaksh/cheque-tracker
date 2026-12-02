@@ -157,7 +157,7 @@ export default function NewChequePage({
   const draftToken = (
     <div className="w-44 overflow-hidden rounded-md border border-line bg-[#fbf8ee] shadow-card">
       <div className="px-2 pt-1.5">
-        <BankBanner name={draftBank?.name ?? 'Bank'} color={draftBank?.color} small />
+        <BankBanner name={draftBank?.name ?? 'Bank'} color={draftBank?.color} kind={draftBank?.kind} small />
       </div>
       <div className="px-2 py-1.5">
         <div className="truncate text-xs font-medium">{draft.party.trim() || 'Party'}</div>

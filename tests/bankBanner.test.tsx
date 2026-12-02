@@ -18,3 +18,14 @@ describe('BankBanner (T362)', () => {
     expect(el).toHaveTextContent('Rastriya Banijya Bank Limited Head Office Branch')
   })
 })
+
+describe('Bank kind icon (T469)', () => {
+  it('saccos shows the SACCOS icon, bank and missing kind show the bank icon', () => {
+    const { rerender } = render(<BankBanner name="Some Saccos" kind="saccos" />)
+    expect(screen.getByRole('img', { name: 'SACCOS' })).toHaveAttribute('data-kind', 'saccos')
+    rerender(<BankBanner name="Some Bank" kind="bank" />)
+    expect(screen.getByRole('img', { name: 'Bank' })).toHaveAttribute('data-kind', 'bank')
+    rerender(<BankBanner name="Some Bank" />)
+    expect(screen.getByRole('img', { name: 'Bank' })).toHaveAttribute('data-kind', 'bank')
+  })
+})

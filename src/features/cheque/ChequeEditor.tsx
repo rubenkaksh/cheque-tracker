@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Agent, Bank, Party } from '../../data/chequeRepo'
+import type { Agent, Bank, BankKind, Party } from '../../data/chequeRepo'
 import { formatNpr, toPaisa } from '../../lib/money'
 import ChequeFace from './ChequeFace'
 import { AgentSheet, BankSheet, DateSheet } from './FieldSheet'
@@ -36,7 +36,7 @@ export interface ChequeEditorProps {
   onBankAdded: (b: Bank) => void
   onAgentAdded: (a: Agent) => void
   /** Bank/agent display names when the lists are not loaded yet (edit mode). */
-  fallback?: { bank?: string; bankColor?: string | null; agent?: string }
+  fallback?: { bank?: string; bankColor?: string | null; bankKind?: BankKind | null; agent?: string }
   blanks?: boolean
   flags?: ReactNode
   statusTag?: ReactNode
@@ -87,6 +87,7 @@ export default function ChequeEditor(p: ChequeEditorProps) {
         v={{
           bank: bank?.name ?? (d.bankId ? p.fallback?.bank : undefined),
           bankColor: bank ? bank.color : p.fallback?.bankColor,
+          bankKind: bank ? bank.kind : p.fallback?.bankKind,
           party: d.party || undefined,
           amountText: amountText(d.amount),
           chequeNo: d.chequeNo || undefined,

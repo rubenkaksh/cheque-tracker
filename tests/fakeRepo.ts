@@ -69,7 +69,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       c.version += 1
     },
     async listCheques() {
-      return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined }))
+      return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined, bankKind: banks.find((b) => b.name === r.bank)?.kind ?? undefined }))
     },
     async addCheque(i) {
       const bank = banks.find((b) => b.id === i.bankId)?.name ?? ''

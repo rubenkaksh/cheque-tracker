@@ -8,6 +8,8 @@ export interface Cheque {
   bank: string
   /** The bank's colour (#rrggbb); tints only the bank name on the card. */
   bankColor?: string
+  /** The bank's kind; picks the bank / SACCOS icon. */
+  bankKind?: BankKind
   party: string
   chequeNoNorm: string
   amountPaisa: bigint
@@ -195,7 +197,7 @@ interface Row {
   next_action_date: string | null
   version: number
   agent_id: string | null
-  banks: { name: string; color?: string | null } | null
+  banks: { name: string; color?: string | null; kind?: BankKind | null } | null
   parties: { name: string } | null
 }
 
@@ -225,7 +227,7 @@ export const supabaseRepo: ChequeRepo = {
     const { data, error } = await sb
       .from('cheques')
       .select(
-        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color), parties(name)',
+        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color, kind), parties(name)',
       )
       .order('maturity_date', { ascending: true })
     if (error) fail(error)
@@ -240,6 +242,7 @@ export const supabaseRepo: ChequeRepo = {
       id: r.id,
       bank: r.banks?.name ?? '',
       bankColor: r.banks?.color ?? undefined,
+    bankKind: r.banks?.kind ?? undefined,
       party: r.parties?.name ?? '',
       chequeNoNorm: r.cheque_no_norm,
       amountPaisa: BigInt(r.amount_paisa),

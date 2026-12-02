@@ -8,6 +8,7 @@ import { bankColor } from '../../lib/bankColors'
 import { addDays } from '../../data/chequeRepo'
 import { formatBsAd, todayKathmandu } from '../../lib/bsdate'
 import BsCalendar from '../BsCalendar'
+import BankKindIcon from './BankKindIcon'
 import Popup, { isTouchDevice } from '../Popup'
 import QuickAddAgent from '../QuickAddAgent'
 import { FIELD_LABEL } from './fields'
@@ -110,7 +111,7 @@ export function BankSheet({
             onClick={() => onPick(b.id)}
             className="flex items-center gap-3 rounded-md px-3 py-2.5 text-left hover:bg-paper active:bg-line data-[active]:bg-paper data-[active]:ring-1 data-[active]:ring-line"
           >
-            <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: bankColor(b.name, b.color) }} aria-hidden />
+            <BankKindIcon kind={b.kind} className="h-5 w-5" style={{ color: bankColor(b.name, b.color) }} />
             <span className="flex-1 font-display text-sm font-bold uppercase tracking-[0.08em]" style={{ color: bankColor(b.name, b.color) }}>
               {b.name}
             </span>
