@@ -44,3 +44,54 @@ describe('Dashboard', () => {
     )
   })
 })
+
+describe('Dashboard edit lock (T358)', () => {
+  beforeEach(() => setRepo(makeFakeRepo()))
+
+  async function twoCardsOneInEdit() {
+    asAdmin(<Dashboard />)
+    await screen.findAllByTestId('cheque-widget')
+    await userEvent.click(screen.getByText('All'))
+    await waitFor(() => expect(screen.getAllByTestId('cheque-widget').length).toBeGreaterThan(1))
+    const [a, b] = screen.getAllByTestId('cheque-widget')
+    await userEvent.click(within(a).getByRole('button', { name: 'Edit' }))
+    await waitFor(() => expect(within(a).getByTestId('card-face')).toHaveAttribute('data-editing', 'true'))
+    return { a, b }
+  }
+
+  async function hold(el: HTMLElement) {
+    const face = within(el).getByTestId('card-face')
+    await userEvent.pointer([{ keys: '[MouseLeft>]', target: face }])
+    await new Promise((r) => setTimeout(r, 600))
+    await userEvent.pointer([{ keys: '[/MouseLeft]', target: face }])
+  }
+
+  it('dims and disables the other cards; hold on one opens no wheel', async () => {
+    const { a, b } = await twoCardsOneInEdit()
+    expect(b).toHaveAttribute('inert')
+    expect(Number(b.style.opacity)).toBeLessThanOrEqual(0.5)
+    expect(a).not.toHaveAttribute('inert')
+    await hold(b)
+    expect(screen.queryByTestId('status-wheel')).not.toBeInTheDocument()
+    expect(within(b).getByTestId('card-face').style.transform).toBe('translateX(0px)')
+  })
+
+  it('after Done, hold works again on the other card', async () => {
+    const { a, b } = await twoCardsOneInEdit()
+    await userEvent.click(within(a).getByTestId('edit-done'))
+    expect(b).not.toHaveAttribute('inert')
+    await hold(b)
+    expect(await screen.findByTestId('status-wheel')).toBeInTheDocument()
+  })
+
+  it('Escape ends the edit and New / filters are off meanwhile', async () => {
+    const { a, b } = await twoCardsOneInEdit()
+    expect(screen.getByRole('button', { name: 'New cheque' })).toBeDisabled()
+    expect(screen.getByTestId('open-filters')).toBeDisabled()
+    expect(within(a).getByRole('button', { name: /Show actions|Edit/, hidden: true })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(within(a).getByTestId('card-face')).not.toHaveAttribute('data-editing')
+    expect(b).not.toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'New cheque' })).toBeEnabled()
+  })
+})

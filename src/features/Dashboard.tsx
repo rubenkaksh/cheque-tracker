@@ -63,6 +63,9 @@ export default function Dashboard({
   const [minAmt, setMinAmt] = useState('')
   const [maxAmt, setMaxAmt] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  // Id of the one card in inline edit. While set, every other card is inert and re-sorting actions are off.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editLocked = editingId !== null
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -137,6 +140,7 @@ export default function Dashboard({
           <div className={range === 'month' ? 'hidden' : 'hidden lg:block'} data-testid="layout-toggle">
             <Segmented<Layout>
               aria-label="Card layout"
+              disabled={editLocked}
               value={layout}
               onChange={setLayout}
               options={[
@@ -164,7 +168,7 @@ export default function Dashboard({
               />
             </>
           )}
-          <Button type="primary" size="large" onClick={onNew}>
+          <Button type="primary" size="large" onClick={onNew} disabled={editLocked}>
             New cheque
           </Button>
         </div>
@@ -182,6 +186,7 @@ export default function Dashboard({
       <div className="mb-4 flex flex-col gap-3">
         <div className="overflow-x-auto">
           <Segmented<Range>
+            disabled={editLocked}
             value={range}
             onChange={setRange}
             options={[
@@ -194,11 +199,12 @@ export default function Dashboard({
         </div>
         <div className="flex gap-2">
           <Badge count={activeFilters} offset={[-4, 4]}>
-            <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} data-testid="open-filters">
+            <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} data-testid="open-filters" disabled={editLocked}>
               Filters
             </Button>
           </Badge>
           <Input.Search
+            disabled={editLocked}
             allowClear
             placeholder="Party or cheque no"
             onChange={(e) => setQ(e.target.value)}
@@ -306,6 +312,8 @@ export default function Dashboard({
               overdue={!isTerminal(c.status) && c.maturityDate < today}
               allowedTo={movesFor(c.status)}
               onChanged={() => void load()}
+              locked={editLocked && editingId !== c.id}
+              onEditingChange={(on) => setEditingId((cur) => (on ? c.id : cur === c.id ? null : cur))}
             />
           ))}
         </div>

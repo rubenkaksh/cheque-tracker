@@ -48,6 +48,10 @@ interface Props {
   /** Statuses the CURRENT role may move this cheque to (from allowed_transitions). */
   allowedTo: ChequeStatus[]
   onChanged: () => void
+  /** Another card is in inline edit: this one is dimmed and fully inert. */
+  locked?: boolean
+  /** Told when this card enters or leaves inline edit (Dashboard keeps one card in edit at a time). */
+  onEditingChange?: (editing: boolean) => void
 }
 
 /** transition_cheque refuses these: they only happen through record_receipt. */
@@ -93,11 +97,15 @@ function draftOf(c: Cheque, banks: Bank[]): Draft {
   }
 }
 
-export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: Props) {
+export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, locked = false, onEditingChange }: Props) {
   const { role } = useAuth()
   const [cashOpen, setCashOpen] = useState(false)
   // ── inline edit: the card itself becomes editable, one field saved at a time ──
   const [editing, setEditing] = useState(false)
+  const editingRef = useRef(false)
+  editingRef.current = editing
+  const onEditingChangeRef = useRef(onEditingChange)
+  onEditingChangeRef.current = onEditingChange
   const [lists, setLists] = useState<{ banks: Bank[]; agents: Agent[]; parties: Party[] }>({ banks: [], agents: [], parties: [] })
   const [draft, setDraft] = useState<Draft>(() => draftOf(cheque, []))
   const [active, setActive] = useState<FieldId | null>(null)
@@ -144,8 +152,32 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cheque])
 
+  function endEdit() {
+    setEditing(false)
+    setActive(null)
+    setFieldErr({})
+    onEditingChange?.(false)
+  }
+
+  // Escape on a laptop = Done (a field sheet that is open takes the first Escape itself).
+  useEffect(() => {
+    if (!editing || active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') endEdit()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, active])
+
+  // The edit lock must also clear if this card unmounts mid-edit (filtered out, reloaded away).
+  useEffect(() => () => {
+    if (editingRef.current) onEditingChangeRef.current?.(false)
+  }, [])
+
   function startEdit() {
     setEditing(true)
+    onEditingChange?.(true)
     setFieldErr({})
     setActive(null)
     versionRef.current = cheque.version
@@ -262,7 +294,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
   }
 
   function onPointerDown(e: React.PointerEvent) {
-    if (e.button !== 0 || wheel || editing) return
+    if (e.button !== 0 || wheel || editing || locked) return
     cancelAnim.current()
     mode.current = 'pending'
     startPt.current = { x: e.clientX, y: e.clientY, baseX: xRef.current }
@@ -365,7 +397,10 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
     <div
       data-testid="cheque-widget"
       data-overdue={overdue}
-      className={`relative overflow-hidden rounded-md border bg-ink shadow-card ${editing ? 'border-green-2' : 'border-line'}`}
+      data-locked={locked || undefined}
+      inert={locked}
+      style={locked ? { opacity: 0.45 } : undefined}
+      className={`relative overflow-hidden rounded-md border bg-ink shadow-card transition-opacity ${editing ? 'border-green-2' : 'border-line'}`}
     >
       <div
         ref={trayRef}
@@ -381,6 +416,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
           <button
             key={a.key}
             type="button"
+            tabIndex={editing ? -1 : undefined}
             onClick={() => {
               snapTo(0)
               a.onClick()
@@ -459,11 +495,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
                   <button
                     type="button"
                     data-testid="edit-done"
-                    onClick={() => {
-                      setEditing(false)
-                      setActive(null)
-                      setFieldErr({})
-                    }}
+                    onClick={endEdit}
                     className="ml-1 inline-flex items-center gap-1 rounded-full bg-green px-2.5 py-1 text-xs font-semibold text-white active:brightness-90"
                   >
                     <CheckOutlined aria-hidden /> Done
