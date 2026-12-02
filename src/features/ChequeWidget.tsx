@@ -27,6 +27,7 @@ import {
   type Party,
 } from '../data/chequeRepo'
 import BankBanner from './cheque/BankBanner'
+import { STATUS_ICONS } from './statusIcons'
 import { normaliseChequeNo } from '../lib/validation'
 import ChequeFace from './cheque/ChequeFace'
 import ChequeEditor from './cheque/ChequeEditor'
@@ -464,7 +465,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
             </div>
           )
           const statusTag = (
-            <Tag color={colorFor(cheque.status)} className="!m-0">
+            <Tag color={colorFor(cheque.status)} icon={STATUS_ICONS[cheque.status]} className="!m-0">
               {labelFor(cheque.status)}
             </Tag>
           )

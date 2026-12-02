@@ -9,6 +9,7 @@ import { addDays } from '../../data/chequeRepo'
 import { formatBsAd, todayKathmandu } from '../../lib/bsdate'
 import BsCalendar from '../BsCalendar'
 import BankKindIcon from './BankKindIcon'
+import { STATUS_ICONS } from '../statusIcons'
 import Popup, { isTouchDevice } from '../Popup'
 import QuickAddAgent from '../QuickAddAgent'
 import { FIELD_LABEL } from './fields'
@@ -262,7 +263,10 @@ export function StatusSheet({
             onClick={() => onPick(s)}
             className="flex items-center justify-between rounded-md px-3 py-2.5 text-left text-sm hover:bg-paper active:bg-line"
           >
-            {labelFor(s)}
+            <span className="flex items-center gap-2">
+              <span aria-hidden className="text-muted">{STATUS_ICONS[s]}</span>
+              {labelFor(s)}
+            </span>
             {s === value && <CheckOutlined className="text-green" aria-hidden />}
           </button>
         ))}

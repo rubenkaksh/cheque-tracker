@@ -10,6 +10,7 @@ import { toPaisa } from '../../lib/money'
 import { normaliseChequeNo } from '../../lib/validation'
 import ChequeEditor, { amountText } from './ChequeEditor'
 import StatusWheel from '../StatusWheel'
+import { STATUS_ICONS } from '../statusIcons'
 import BankBanner from './BankBanner'
 import { FIELD_LABEL, REQUIRED, draftIssues, isFilled, nextEmpty, type Draft, type FieldId } from './fields'
 
@@ -167,7 +168,7 @@ export default function NewChequePage({
   )
 
   const statusTag = agentMode ? (
-    <Tag color={colorFor(status)} className="!m-0">
+    <Tag color={colorFor(status)} icon={STATUS_ICONS[status]} className="!m-0">
       {labelFor(status)}
     </Tag>
   ) : (
@@ -178,7 +179,7 @@ export default function NewChequePage({
       onClick={() => setStatusOpen(true)}
       className="rounded"
     >
-      <Tag color={colorFor(status)} className="!m-0 cursor-pointer">
+      <Tag color={colorFor(status)} icon={STATUS_ICONS[status]} className="!m-0 cursor-pointer">
         {labelFor(status)} <DownOutlined className="text-[9px]" />
       </Tag>
     </button>

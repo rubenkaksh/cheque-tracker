@@ -9,6 +9,7 @@ import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/b
 import ChequeTable from './ChequeTable'
 import ChequeWidget from './ChequeWidget'
 import Popup from './Popup'
+import { STATUS_ICONS } from './statusIcons'
 import { toPaisa } from '../lib/money'
 import { confirmDeleteCheque } from './confirmDelete'
 
@@ -222,7 +223,13 @@ export default function Dashboard({
               placeholder="Any status"
               value={status}
               onChange={setStatus}
-              options={ALL_STATUSES.map((s) => ({ value: s, label: labelFor(s) }))}
+              options={ALL_STATUSES.map((s) => ({ value: s, label: (
+                  <span className="inline-flex items-center gap-2">
+                    {STATUS_ICONS[s]}
+                    {labelFor(s)}
+                  </span>
+                ),
+              }))}
             />
           </label>
           <label className="flex flex-col gap-1 text-sm">
