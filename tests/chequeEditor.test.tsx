@@ -274,3 +274,22 @@ describe('bank colour', () => {
     expect(within(card).getByTestId('bank-name')).toHaveStyle({ background: '#174d3c' })
   })
 })
+
+describe('party field has a single border (T360 / T452)', () => {
+  beforeEach(() => setRepo(makeFakeRepo()))
+
+  it('create page: party AutoComplete is borderless and the pay-line is hidden while typing', async () => {
+    as('admin', <NewChequePage onDone={() => {}} />)
+    const slot = await screen.findByTestId('slot-party')
+    const select = slot.querySelector('.ant-select')
+    expect(select).not.toBeNull()
+    expect(select!.className).toMatch(/ant-select-(borderless|variant-borderless)/)
+    expect(screen.getByTestId('pay-line').className).not.toMatch(/border-b/)
+  })
+
+  it('pay-line returns when the party slot is not active', async () => {
+    as('admin', <NewChequePage onDone={() => {}} />)
+    await typeInto('Party name', 'Test Half{Enter}')
+    await waitFor(() => expect(screen.getByTestId('pay-line').className).toMatch(/border-b/))
+  })
+})

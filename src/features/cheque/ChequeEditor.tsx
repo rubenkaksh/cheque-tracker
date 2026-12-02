@@ -102,6 +102,7 @@ export default function ChequeEditor(p: ChequeEditorProps) {
         extra={p.extra}
         footerRight={p.footerRight}
         corner={p.corner}
+        partyActive={active === 'party'}
       />
       <BankSheet
         open={active === 'bank'}

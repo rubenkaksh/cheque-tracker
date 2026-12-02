@@ -36,6 +36,8 @@ interface Props {
   footerRight?: ReactNode
   /** Right side of the top row, before the received date (edit Done chip). */
   corner?: ReactNode
+  /** The party field is being typed: its Slot ring is the only line, so the dotted pay-line is hidden. */
+  partyActive?: boolean
 }
 
 const id = (_f: FieldId, d: ReactNode) => d
@@ -45,7 +47,7 @@ const id = (_f: FieldId, d: ReactNode) => d
  * Party line, custody + amount box, MICR number, remark, maturity footer. Shared by the dashboard card
  * (read and inline edit) and the create page.
  */
-export default function ChequeFace({ v, slot = id, blanks = false, flags, statusTag, custodyFallback, custody, extra, footerRight, corner }: Props) {
+export default function ChequeFace({ v, slot = id, blanks = false, flags, statusTag, custodyFallback, custody, extra, footerRight, corner, partyActive = false }: Props) {
   const b = (f: FieldId, filled: unknown, node: ReactNode) => (filled ? node : blanks ? <Blank field={f} /> : null)
 
   return (
@@ -97,7 +99,7 @@ export default function ChequeFace({ v, slot = id, blanks = false, flags, status
 
       <div className="mt-3 flex items-baseline gap-2 pl-1 text-sm">
         <span className="text-muted">Party</span>
-        <div className="min-w-0 flex-1 border-b border-dotted border-muted/60 font-medium">
+        <div data-testid="pay-line" className={`min-w-0 flex-1 font-medium ${partyActive ? '' : 'border-b border-dotted border-muted/60'}`}>
           {slot('party', <span data-testid="party-name">{b('party', v.party, v.party)}</span>)}
         </div>
       </div>
