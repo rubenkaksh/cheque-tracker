@@ -14,6 +14,7 @@ import { isTerminal, multiHopPaths, type ChequeStatus } from '../data/transition
 import { useAuth } from '../lib/auth'
 import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
+import { isOverdue } from '../lib/overdue'
 import ChequeTable from './ChequeTable'
 import type { MoveSpec } from './MoveHost'
 import { confirmDeleteCheque } from './confirmDelete'
@@ -235,7 +236,7 @@ export default function AgentsPage() {
                   <ChequeWidget
                     key={c.id}
                     cheque={c}
-                    overdue={!isTerminal(c.status) && c.maturityDate < today}
+                    overdue={isOverdue(c, today)}
                     allowedTo={movesFor(c.status)}
                     pathTo={pathsFor(c.status)}
                     onChanged={() => void reload()}
@@ -298,7 +299,7 @@ export default function AgentsPage() {
                   <ChequeWidget
                     key={c.id}
                     cheque={c}
-                    overdue={!isTerminal(c.status) && c.maturityDate < today}
+                    overdue={isOverdue(c, today)}
                     allowedTo={movesFor(c.status)}
                     pathTo={pathsFor(c.status)}
                     onChanged={() => void reload()}

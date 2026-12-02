@@ -3,7 +3,7 @@
 
 begin;
 
-select plan(13);
+select plan(14);
 
 insert into auth.users (id, aud, role, email) values
     ('ad000000-0000-0000-0000-0000000000f1', 'authenticated', 'authenticated', 'rst-admin@test.invalid'),
@@ -81,6 +81,10 @@ select throws_ok(
 select throws_ok(
     $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'replaced', 'swap') $$,
     NULL, NULL, 'replaced target raises'
+);
+select throws_ok(
+    $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'party_flagged', 'flag') $$,
+    'cannot reset to party_flagged: flag the party instead', 'party_flagged target raises'
 );
 select throws_ok(
     $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a2'::uuid, 1, 'in_office', 'undo cash') $$,

@@ -1,7 +1,7 @@
 -- T365: admin-only audited reset of a cheque to any status (undo a wrong move).
 -- Principle 1 exception (PRODUCT.md): status is otherwise RPC-only with a fixed transition table.
 -- Money states (partial_cash, closed_full_cash) and replaced are refused as target AND as source, and any cheque with cash receipts: they are tied to receipts / replacements.
--- Leaving party_flagged does NOT unflag the party (parties.is_flagged is untouched); the UI says so.
+-- party_flagged is refused as a target (it would leave an unflagged party). Leaving party_flagged does NOT unflag the party (parties.is_flagged is untouched); the UI says so.
 -- NOT YET APPLIED to hosted; UNVERIFIED locally (Docker was down when written): run `supabase test db`.
 
 create or replace function public.admin_reset_status(
@@ -27,6 +27,10 @@ begin
     end if;
     if new_status in ('partial_cash', 'closed_full_cash', 'replaced') then
         raise exception 'cannot reset to %: it is tied to cash receipts or a replacement', new_status;
+    end if;
+    -- party_flagged also sets parties.is_flagged; a bare status reset would leave an unflagged party
+    if new_status = 'party_flagged' then
+        raise exception 'cannot reset to party_flagged: flag the party instead';
     end if;
 
     select * into r from public.cheques c where c.id = cheque_id for update;

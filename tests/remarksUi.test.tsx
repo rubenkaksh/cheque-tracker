@@ -77,14 +77,17 @@ describe('flow-diagram UI (migration 0010)', () => {
     expect(within(agentCard).getByRole('button', { name: 'Remarks' })).toBeInTheDocument()
   })
 
-  it('Bounced tab lists only bounced cheques; no Follow-ups tab (owner 2026-12-01)', async () => {
+  it('Bounced tab lists bounced and overdue cheques; no Follow-ups tab (owner 2026-12-01, overdue = bounced 2026-12-02)', async () => {
     as('admin', <Dashboard />)
     await screen.findAllByTestId('cheque-widget')
     expect(screen.queryByText(/Follow-ups due/)).toBeNull()
     expect(screen.queryByText('Overdue')).toBeNull()
     await userEvent.click(screen.getAllByText('Bounced').find((e) => e.closest('.ant-segmented'))!)
     const cards = screen.getAllByTestId('cheque-widget')
-    expect(cards).toHaveLength(1)
-    expect(within(cards[0]).getByText('Test Hardware')).toBeInTheDocument()
+    // Test Hardware is bounced; Test Mart (with agent, 3 days late) and Test Enterprises (deposited, 1 day late) are overdue.
+    expect(cards).toHaveLength(3)
+    const names = cards.map((c) => ['Test Hardware', 'Test Mart', 'Test Enterprises'].find((n) => within(c).queryByText(n)))
+    expect(names.sort()).toEqual(['Test Enterprises', 'Test Hardware', 'Test Mart'])
+    for (const c of cards) expect(within(c).getByText('BOUNCED')).toBeInTheDocument()
   })
 })

@@ -351,7 +351,8 @@ begin
 end;
 $$;
 
--- admin_reset_status: as 0014, plus the removed statuses are refused as a target.
+-- admin_reset_status: as 0014 (party_flagged still refused as a target), plus the removed statuses are refused as a target
+-- and closed_full_cash is allowed as a source (receipts still block).
 create or replace function public.admin_reset_status(
     cheque_id uuid,
     expected_version int,
@@ -377,6 +378,10 @@ begin
     end if;
     if new_status in ('stale', 'pdc_hold', 'cleared') then
         raise exception 'status % no longer exists', new_status;
+    end if;
+    -- kept from 0014: party_flagged also sets parties.is_flagged; a bare status reset would leave an unflagged party
+    if new_status = 'party_flagged' then
+        raise exception 'cannot reset to party_flagged: flag the party instead';
     end if;
 
     select * into r from public.cheques c where c.id = cheque_id for update;

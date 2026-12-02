@@ -34,6 +34,8 @@ describe('Popup (T361)', () => {
     screen.getByText('swap').click()
     // not both at once
     expect(screen.queryByText('two')).not.toBeInTheDocument()
-    expect(await screen.findByText('two', undefined, { timeout: 3000 })).toBeInTheDocument()
+    // waits past the 400ms fallback; by the time 'two' shows, 'one' must be gone
+    await waitFor(() => expect(screen.getByText('two')).toBeInTheDocument(), { timeout: 3000 })
+    expect(screen.queryByText('one')).not.toBeInTheDocument()
   })
 })

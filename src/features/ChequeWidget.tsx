@@ -329,6 +329,11 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
     setXNow(nx)
   }
 
+  /** A pointer that left or lost capture without a pointerup must not stay counted: a stale id would keep every later hold dead. */
+  function forgetPointer(e: React.PointerEvent) {
+    pointers.current.delete(e.pointerId)
+  }
+
   function onPointerUp(e: React.PointerEvent) {
     pointers.current.delete(e.pointerId)
     window.clearTimeout(holdTimer.current)
@@ -427,6 +432,8 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={forgetPointer}
+        onLostPointerCapture={forgetPointer}
         tabIndex={editing || locked || !hasMoves ? undefined : 0}
         aria-haspopup={hasMoves ? 'menu' : undefined}
         onKeyDown={(e) => {
@@ -451,9 +458,9 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
           <div data-testid="overdue-stripe" className="absolute inset-y-0 left-0 z-10 w-1.5 bg-red" aria-hidden />
         )}
         {(() => {
-          const flags = (recovery || matured) && (
+          const flags = (overdue || recovery || matured) && (
             <div className="mt-0.5 flex flex-wrap items-center gap-1">
-              {recovery && <span className="text-xs font-semibold text-red">BOUNCED</span>}
+              {(overdue || recovery) && <span className="text-xs font-semibold text-red">BOUNCED</span>}
               {matured && (
                 <Tag color="green" className="!m-0 !whitespace-normal !leading-snug" data-testid="matured-tag">
                   Matured: deposit or hand to agent
