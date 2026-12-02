@@ -14,6 +14,7 @@ import { isTerminal, type ChequeStatus } from '../data/transitions'
 import { useAuth } from '../lib/auth'
 import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
+import { isOverdue } from '../lib/overdue'
 import ChequeTable from './ChequeTable'
 import { confirmDeleteCheque } from './confirmDelete'
 import ChequeWidget from './ChequeWidget'
@@ -232,7 +233,7 @@ export default function AgentsPage() {
                   <ChequeWidget
                     key={c.id}
                     cheque={c}
-                    overdue={!isTerminal(c.status) && c.maturityDate < today}
+                    overdue={isOverdue(c, today)}
                     allowedTo={movesFor(c.status)}
                     onChanged={() => void reload()}
                   />
@@ -288,7 +289,7 @@ export default function AgentsPage() {
                   <ChequeWidget
                     key={c.id}
                     cheque={c}
-                    overdue={!isTerminal(c.status) && c.maturityDate < today}
+                    overdue={isOverdue(c, today)}
                     allowedTo={movesFor(c.status)}
                     onChanged={() => void reload()}
                   />

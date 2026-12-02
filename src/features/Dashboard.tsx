@@ -8,6 +8,7 @@ import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/t
 import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
 import ChequeTable from './ChequeTable'
 import ChequeWidget from './ChequeWidget'
+import { isOverdue } from '../lib/overdue'
 import Popup from './Popup'
 import { STATUS_ICONS } from './statusIcons'
 import { toPaisa } from '../lib/money'
@@ -19,7 +20,6 @@ import { confirmDeleteCheque } from './confirmDelete'
 // part-paid ones and every open cheque past its maturity date.
 type Range = 'today' | 'bounced' | 'month' | 'all'
 const isBounced = (c: Cheque) => c.status === 'bounced' || c.status === 'partial_cash'
-const isOverdue = (c: Cheque, today: string) => !isTerminal(c.status) && c.maturityDate < today
 type Layout = 'list' | 'grid'
 
 const LAYOUT_KEY = 'ct.dashboard.layout'

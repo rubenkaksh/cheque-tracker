@@ -347,6 +347,11 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
     setXNow(nx)
   }
 
+  /** A pointer that left or lost capture without a pointerup must not stay counted: a stale id would keep every later hold dead. */
+  function forgetPointer(e: React.PointerEvent) {
+    pointers.current.delete(e.pointerId)
+  }
+
   function onPointerUp(e: React.PointerEvent) {
     pointers.current.delete(e.pointerId)
     window.clearTimeout(holdTimer.current)
@@ -448,6 +453,8 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={forgetPointer}
+        onLostPointerCapture={forgetPointer}
         onContextMenu={(e) => e.preventDefault()}
       >
         {overdue && (

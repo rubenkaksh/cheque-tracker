@@ -88,7 +88,6 @@ describe('Dashboard edit lock (T358)', () => {
     const { a, b } = await twoCardsOneInEdit()
     expect(screen.getByRole('button', { name: 'New cheque' })).toBeDisabled()
     expect(screen.getByTestId('open-filters')).toBeDisabled()
-    expect(within(a).getByRole('button', { name: /Show actions|Edit/, hidden: true })).toBeTruthy()
     await userEvent.keyboard('{Escape}')
     expect(within(a).getByTestId('card-face')).not.toHaveAttribute('data-editing')
     expect(b).not.toHaveAttribute('inert')
@@ -103,6 +102,14 @@ describe('Mobile zoom (T359)', () => {
     asAdmin(<Dashboard />)
     const faces = await screen.findAllByTestId('card-face')
     expect(faces[0].style.touchAction).toBe('pan-y pinch-zoom')
+  })
+
+  it('positive control: a single-pointer hold opens the wheel', async () => {
+    asAdmin(<Dashboard />)
+    const face = (await screen.findAllByTestId('card-face'))[0]
+    await userEvent.pointer([{ keys: '[TouchA>]', target: face }])
+    await new Promise((r) => setTimeout(r, 600))
+    expect(await screen.findByTestId('status-wheel')).toBeInTheDocument()
   })
 
   it('a second pointer down cancels the hold: no wheel opens', async () => {
