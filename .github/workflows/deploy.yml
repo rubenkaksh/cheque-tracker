@@ -1,0 +1,69 @@
+# Every merge to main: gates, build, publish to the gh-pages branch (GitHub Pages), then tell Akshay on WhatsApp.
+# Repo secrets: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (hosted project), and for the notice
+# WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, AKSHAY_WA_NUMBER (optional WHATSAPP_TEMPLATE). Without the WhatsApp ones the notice is a dry run.
+# Database migrations are NOT applied here: run them by hand first (owner's go), then merge.
+name: deploy
+on:
+  push:
+    branches: [main]
+concurrency: deploy
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to build without the hosted Supabase secrets (a broken build must never replace the live site)
+        env:
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: test -n "$URL" && test -n "$KEY"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npx vitest run
+      - run: npm run build
+        env:
+          VITE_BASE: /cheque-tracker/
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          include-hidden-files: true
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish dist to gh-pages
+        run: |
+          cd dist
+          touch .nojekyll
+          cp index.html 404.html
+          git init -q -b gh-pages
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "deploy ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" gh-pages
+      - name: Tell Akshay
+        continue-on-error: true
+        env:
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_ID: ${{ secrets.WHATSAPP_PHONE_ID }}
+          AKSHAY_WA_NUMBER: ${{ secrets.AKSHAY_WA_NUMBER }}
+          WHATSAPP_TEMPLATE: ${{ secrets.WHATSAPP_TEMPLATE }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: scripts/notify-akshay.sh "$(printf '%s' "$COMMIT_MSG" | head -n1)"

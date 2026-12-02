@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Tag, message } from 'antd'
 import {
   CheckOutlined,
+  DeleteOutlined,
   DollarOutlined,
   EditOutlined,
   MessageOutlined,
@@ -32,6 +33,7 @@ import ChequeEditor from './cheque/ChequeEditor'
 import { draftIssues, type Draft, type FieldId } from './cheque/fields'
 import RecordCashModal from './RecordCashModal'
 import { colorFor, HOLD_STATUS, isMatured, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
+import { confirmDeleteCheque } from './confirmDelete'
 import RemarksPanel from './RemarksPanel'
 import AssignAgentPanel from './AssignAgentPanel'
 import { custodyOf } from './custody'
@@ -327,6 +329,9 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
           onClick: () => setAssignOpen(true),
         }]
       : []),
+    ...(role === 'admin'
+      ? [{ key: 'delete', label: 'Delete', icon: <DeleteOutlined />, bg: 'bg-red', onClick: () => confirmDeleteCheque(cheque, onChanged) }]
+      : []),
     ...(canEdit ? [{ key: 'edit', label: 'Edit', icon: <EditOutlined />, bg: 'bg-muted', onClick: startEdit }] : []),
     ...(canRecordCash
       ? [{ key: 'cash', label: 'Record cash', icon: <DollarOutlined />, bg: 'bg-amber', onClick: () => setCashOpen(true) }]
@@ -406,9 +411,9 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
           <div data-testid="overdue-stripe" className="absolute inset-y-0 left-0 z-10 w-1.5 bg-red" aria-hidden />
         )}
         {(() => {
-          const flags = (overdue || matured) && (
+          const flags = (recovery || matured) && (
             <div className="mt-0.5 flex flex-wrap items-center gap-1">
-              {overdue && <span className="text-xs font-semibold text-red">OVERDUE</span>}
+              {recovery && <span className="text-xs font-semibold text-red">BOUNCED</span>}
               {matured && (
                 <Tag color="green" className="!m-0 !whitespace-normal !leading-snug" data-testid="matured-tag">
                   Matured: deposit or hand to agent

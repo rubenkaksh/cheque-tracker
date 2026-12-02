@@ -1,4 +1,5 @@
-import { Empty, Table, Tag } from 'antd'
+import { Button, Empty, Table, Tag } from 'antd'
+import { DeleteOutlined } from '@ant-design/icons'
 import type { Cheque } from '../data/chequeRepo'
 import { colorFor, isTerminal, labelFor } from '../data/transitions'
 import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
@@ -9,7 +10,16 @@ import { STATUS_ICONS } from './statusIcons'
  * Plain report of cheques, one row each, sorted by maturity: the month view
  * (dashboard "This month", an agent's month). Cards stay for daily work.
  */
-export default function ChequeTable({ cheques, showAgent = true }: { cheques: Cheque[]; showAgent?: boolean }) {
+export default function ChequeTable({
+  cheques,
+  showAgent = true,
+  onDelete,
+}: {
+  cheques: Cheque[]
+  showAgent?: boolean
+  /** Admin only: when given, each row gets a delete button. */
+  onDelete?: (c: Cheque) => void
+}) {
   const today = todayKathmandu()
   const rows = [...cheques].sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
   const total = rows.reduce((s, c) => s + c.amountPaisa, 0n)
@@ -74,6 +84,16 @@ export default function ChequeTable({ cheques, showAgent = true }: { cheques: Ch
         },
         ...(showAgent
           ? [{ title: 'Agent', key: 'agent', responsive: ['md' as const], render: (_: unknown, c: Cheque) => c.agent ?? '–' }]
+          : []),
+        ...(onDelete
+          ? [{
+              title: '',
+              key: 'delete',
+              width: 1,
+              render: (_: unknown, c: Cheque) => (
+                <Button type="text" danger size="small" aria-label={`Delete ${c.party}`} icon={<DeleteOutlined />} onClick={() => onDelete(c)} />
+              ),
+            }]
           : []),
       ]}
       summary={() =>

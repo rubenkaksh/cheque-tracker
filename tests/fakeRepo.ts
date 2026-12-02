@@ -133,6 +133,12 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
     async listAgents(includeInactive = false) {
       return agents.filter((a) => includeInactive || a.active).map((a) => ({ ...a }))
     },
+    async deleteCheque(id, version) {
+      const i = rows.findIndex((r) => r.id === id)
+      if (i < 0) throw new Error('cheque not found')
+      if (rows[i].version !== version) throw new Error('This cheque was changed by someone else, reload')
+      rows.splice(i, 1)
+    },
     async updateCheque(id, version, patch) {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
