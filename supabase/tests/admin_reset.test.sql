@@ -2,7 +2,7 @@
 
 begin;
 
-select plan(10);
+select plan(12);
 
 insert into auth.users (id, aud, role, email) values
     ('ad000000-0000-0000-0000-0000000000f1', 'authenticated', 'authenticated', 'rst-admin@test.invalid'),
@@ -24,12 +24,25 @@ insert into public.cheques (
     'cleared', 'ad000000-0000-0000-0000-0000000000f1'
 );
 
+-- a paid-in-cash cheque with a receipt: must not be resettable
+insert into public.cheques (
+    id, ref_code, party_id, bank_id, cheque_no, cheque_no_norm, amount_paisa,
+    maturity_date, received_date, status, created_by
+) values (
+    'f2000000-0000-0000-0000-0000000000a2', 'CHQ-RST-a2',
+    'c0000000-0000-0000-0000-0000000000f1', 'd0000000-0000-0000-0000-0000000000f1',
+    '400002', '400002', 100000, public.kathmandu_today() + 30, public.kathmandu_today() - 2,
+    'partial_cash', 'ad000000-0000-0000-0000-0000000000f1'
+);
+insert into public.cash_receipts (cheque_id, amount_paisa, method, received_on, received_by)
+values ('f2000000-0000-0000-0000-0000000000a2', 40000, 'cash', public.kathmandu_today(), 'ad000000-0000-0000-0000-0000000000f1');
+
 -- agent first
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-0000000000f2","role":"authenticated"}', true);
 select throws_ok(
     $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'in_office', 'oops') $$,
-    'only an admin can reset a cheque status', 'agent cannot reset'
+    'admin only', 'agent cannot reset'
 );
 
 select set_config('request.jwt.claims', '{"sub":"ad000000-0000-0000-0000-0000000000f1","role":"authenticated"}', true);
@@ -53,6 +66,10 @@ select throws_ok(
     $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'replaced', 'swap') $$,
     NULL, NULL, 'replaced target raises'
 );
+select throws_ok(
+    $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a2'::uuid, 1, 'in_office', 'undo cash') $$,
+    'cannot reset a cheque that has cash receipts or was replaced', 'cheque with receipts cannot be reset'
+);
 select is(
     public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'in_office', 'cleared by mistake'),
     2, 'admin resets cleared -> in_office and gets version 2'
@@ -71,6 +88,16 @@ select throws_ok(
     $$ update public.cheques set status = 'bounced' where id = 'f2000000-0000-0000-0000-0000000000a1' $$,
     NULL, NULL, 'direct update of status still raises'
 );
+
+-- a deactivated admin is refused (owner flips active, then act as that admin again)
+update public.profiles set active = false where id = 'ad000000-0000-0000-0000-0000000000f1';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"ad000000-0000-0000-0000-0000000000f1","role":"authenticated"}', true);
+select throws_ok(
+    $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 2, 'cleared', 'inactive admin') $$,
+    'admin only', 'deactivated admin cannot reset'
+);
+reset role;
 
 select * from finish();
 rollback;
