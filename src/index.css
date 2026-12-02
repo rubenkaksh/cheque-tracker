@@ -4,9 +4,12 @@
 /* iOS Safari zooms the page when a focused field is under 16px, and the zoom then sticks.
    Phones only, so the laptop look is unchanged. */
 @media (max-width: 767px) {
+  /* !important: antd's .ant-input / .ant-select font-size rules outrank a bare element selector. */
   input,
   textarea,
-  .ant-select input {
-    font-size: 16px;
+  .ant-input,
+  .ant-select input,
+  .ant-select-selection-search-input {
+    font-size: 16px !important;
   }
 }
