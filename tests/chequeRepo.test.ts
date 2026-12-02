@@ -31,13 +31,19 @@ describe('supabaseRepo error mapping', () => {
 
   it('maps a stale version to a reload message', async () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'stale version: cheque was changed by someone else (expected 1, found 2)' } })
-    await expect(supabaseRepo.transitionCheque('id', 'pdc_hold', 1)).rejects.toThrow(/changed by someone else, reload/)
+    await expect(supabaseRepo.transitionCheque('id', 'deposited', 1)).rejects.toThrow(/changed by someone else, reload/)
   })
 
   it('passes the version to transition_cheque', async () => {
     rpc.mockResolvedValueOnce({ data: 2, error: null })
-    await supabaseRepo.transitionCheque('id', 'pdc_hold', 7)
-    expect(rpc).toHaveBeenCalledWith('transition_cheque', { cheque_id: 'id', to_status: 'pdc_hold', expected_version: 7 })
+    await supabaseRepo.transitionCheque('id', 'deposited', 7)
+    expect(rpc).toHaveBeenCalledWith('transition_cheque', {
+      cheque_id: 'id',
+      to_status: 'deposited',
+      expected_version: 7,
+      note: null,
+      next_action_date: null,
+    })
   })
 
   it('calls replace_cheque with version and new cheque number', async () => {

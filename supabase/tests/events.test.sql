@@ -1,3 +1,4 @@
+-- UNVERIFIED after status rework (0015): edited 2026-12-02 without a local database (Docker down).
 -- Card P13 — cheque_events / transition behaviour test (pgTAP)
 -- Spec: docs/audit/opus-review.md C.2 (cheque_events, cheques), C.3 (transitions),
 -- C.4 (create_cheque, transition_cheque).
@@ -128,7 +129,7 @@ select throws_ok(
 -- 8. Direct status update as authenticated is rejected (only RPCs write status).
 set local role authenticated;
 select throws_ok(
-    $$update public.cheques set status = 'cleared' where id = current_setting('test.future_id')::uuid$$,
+    $$update public.cheques set status = 'closed_full_cash' where id = current_setting('test.future_id')::uuid$$,
     NULL,
     NULL,
     'direct update of cheques.status as authenticated is rejected'
@@ -174,7 +175,7 @@ select throws_ok(
     $$
     select public.transition_cheque(
         current_setting('test.past_id')::uuid,
-        'cleared',
+        'closed_full_cash',
         current_setting('test.past_version_before')::int,
         'pgtap stale version'
     )

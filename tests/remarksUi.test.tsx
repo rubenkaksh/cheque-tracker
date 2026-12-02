@@ -32,14 +32,14 @@ describe('flow-diagram UI (migration 0010)', () => {
     setRepo(repo)
   })
 
-  it('ALLOWED_ROWS mirrors the 37 DB rows, 6 of them for agents', () => {
-    expect(ALLOWED_ROWS).toHaveLength(37)
-    expect(ALLOWED_ROWS.filter((r) => r.role === 'agent')).toHaveLength(6)
+  it('ALLOWED_ROWS mirrors the 31 DB rows (migration 0015), 7 of them for agents', () => {
+    expect(ALLOWED_ROWS).toHaveLength(31)
+    expect(ALLOWED_ROWS.filter((r) => r.role === 'agent')).toHaveLength(7)
   })
 
   it('isMatured: only pre-deposit statuses on or after the maturity date', () => {
     const t = '2026-11-27'
-    expect(isMatured('pdc_hold', t, t)).toBe(true)
+    expect(isMatured('paid_at_office', t, t)).toBe(true)
     expect(isMatured('with_agent', '2026-11-20', t)).toBe(true)
     expect(isMatured('in_office', '2026-12-01', t)).toBe(false)
     expect(isMatured('deposited', '2026-11-20', t)).toBe(false)

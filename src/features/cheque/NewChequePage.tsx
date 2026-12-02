@@ -15,7 +15,7 @@ import BankBanner from './BankBanner'
 import { FIELD_LABEL, REQUIRED, draftIssues, isFilled, nextEmpty, type Draft, type FieldId } from './fields'
 
 /** create_cheque accepts only these initial statuses for admins. */
-export const NEW_STATUSES: ChequeStatus[] = ['with_agent', 'paid_at_office', 'in_office', 'pdc_hold']
+export const NEW_STATUSES: ChequeStatus[] = ['with_agent', 'paid_at_office', 'in_office']
 
 interface Added {
   party: string

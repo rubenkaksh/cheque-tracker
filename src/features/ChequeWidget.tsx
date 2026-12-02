@@ -6,7 +6,6 @@ import {
   DollarOutlined,
   EditOutlined,
   MessageOutlined,
-  PauseCircleOutlined,
   SwapOutlined,
   UserSwitchOutlined,
 } from '@ant-design/icons'
@@ -18,7 +17,6 @@ import {
   listBanks,
   listParties,
   normaliseName,
-  transitionCheque,
   updateCheque,
   type Agent,
   type Bank,
@@ -33,14 +31,14 @@ import ChequeFace from './cheque/ChequeFace'
 import ChequeEditor from './cheque/ChequeEditor'
 import { draftIssues, type Draft, type FieldId } from './cheque/fields'
 import RecordCashModal from './RecordCashModal'
-import { colorFor, HOLD_STATUS, isMatured, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
+import { colorFor, isMatured, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
 import { confirmDeleteCheque } from './confirmDelete'
 import RemarksPanel from './RemarksPanel'
 import AssignAgentPanel from './AssignAgentPanel'
 import { custodyOf } from './custody'
 import { useAuth } from '../lib/auth'
 import Popup from './Popup'
-import StatusWheel from './StatusWheel'
+import MoveHost, { moveOptions, type MoveSpec } from './MoveHost'
 import { animateSpring, SPRINGS, VelocityTracker } from '../lib/spring'
 
 interface Props {
@@ -48,6 +46,8 @@ interface Props {
   overdue: boolean
   /** Statuses the CURRENT role may move this cheque to (from allowed_transitions). */
   allowedTo: ChequeStatus[]
+  /** Multi-hop targets (path from the current status, target last); see multiHopPaths. */
+  pathTo?: MoveSpec['pathTo']
   onChanged: () => void
   /** Another card is in inline edit: this one is dimmed and fully inert. */
   locked?: boolean
@@ -55,11 +55,11 @@ interface Props {
   onEditingChange?: (editing: boolean) => void
 }
 
-/** transition_cheque refuses these: they only happen through record_receipt. */
+/** Cash-taking targets: the Record cash tray button covers them for bounced / part-paid cheques. */
 const RECEIPT_ONLY: ChequeStatus[] = ['partial_cash', 'closed_full_cash']
 
 /** Long-press time before the status wheel opens (ms). */
-const HOLD_MS = 450
+const HOLD_MS = 500
 /** Movement that cancels a long-press and decides swipe vs scroll (px). */
 const SLOP = 8
 
@@ -98,7 +98,7 @@ function draftOf(c: Cheque, banks: Bank[]): Draft {
   }
 }
 
-export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, locked = false, onEditingChange }: Props) {
+export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onChanged, locked = false, onEditingChange }: Props) {
   const { role } = useAuth()
   const [cashOpen, setCashOpen] = useState(false)
   // ── inline edit: the card itself becomes editable, one field saved at a time ──
@@ -121,30 +121,12 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
   const recovery = cheque.status === 'bounced' || cheque.status === 'partial_cash'
   // admin names or changes the holder of a bounced/part-paid cheque, or of one already out with an agent
   const canAssign = role === 'admin' && (recovery || cheque.status === 'with_agent')
-  // moving to with_agent asks who takes it: transition_cheque alone would leave agent_id empty
-  const [handOver, setHandOver] = useState(false)
   const followUpDue = !isTerminal(cheque.status) && !!cheque.nextActionDate && cheque.nextActionDate <= today
   const canEdit = role === 'admin' && !isTerminal(cheque.status)
   const receiptStage = cheque.status === 'bounced' || cheque.status === 'partial_cash'
-  // receipt-only statuses are reached through Record cash, never a bare move
-  const moves = allowedTo.filter((s) => !RECEIPT_ONLY.includes(s))
+  // every status this role may move the cheque to, direct or through other statuses (MoveHost does the move)
+  const hasMoves = moveOptions({ allowedTo, pathTo }).length > 0
   const canRecordCash = receiptStage && allowedTo.some((s) => RECEIPT_ONLY.includes(s))
-  const canHold = moves.includes(HOLD_STATUS)
-
-  async function move(to: ChequeStatus) {
-    if (to === 'with_agent') {
-      setHandOver(true)
-      return
-    }
-    try {
-      await transitionCheque(cheque.id, to, cheque.version)
-      message.success(`${cheque.party}: moved to ${labelFor(to)}`)
-      onChanged()
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : 'Could not move cheque')
-      onChanged()
-    }
-  }
 
   // A reload brings the server's truth (and version) back into the draft.
   useEffect(() => {
@@ -288,7 +270,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
   }, [])
 
   function openWheel(origin: { x: number; y: number } | null, drag: boolean) {
-    if (moves.length === 0) return
+    if (!hasMoves) return
     navigator.vibrate?.(12)
     snapTo(0)
     setWheel({ origin, drag })
@@ -312,7 +294,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
     tracker.current.reset()
     tracker.current.add(e.clientX, e.clientY)
     window.clearTimeout(holdTimer.current)
-    if (moves.length > 0) {
+    if (hasMoves) {
       const at = { x: e.clientX, y: e.clientY }
       holdTimer.current = window.setTimeout(() => {
         if (mode.current !== 'pending') return
@@ -380,10 +362,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
     ...(canRecordCash
       ? [{ key: 'cash', label: 'Record cash', icon: <DollarOutlined />, bg: 'bg-amber', onClick: () => setCashOpen(true) }]
       : []),
-    ...(canHold
-      ? [{ key: 'hold', label: 'Hold', icon: <PauseCircleOutlined />, bg: 'bg-[#b07d22]', onClick: () => void move(HOLD_STATUS) }]
-      : []),
-    ...(moves.length > 0
+    ...(hasMoves
       ? [{ key: 'move', label: 'Move status', icon: <SwapOutlined />, bg: 'bg-green', onClick: () => openWheel(null, false) }]
       : []),
   ]
@@ -448,7 +427,17 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onContextMenu={(e) => e.preventDefault()}
+        tabIndex={editing || locked || !hasMoves ? undefined : 0}
+        aria-haspopup={hasMoves ? 'menu' : undefined}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          // right-click (or the keyboard menu key) opens the same menu a long press does
+          if (!hasMoves || wheel || editing || locked || mode.current === 'wheel') return
+          window.clearTimeout(holdTimer.current)
+          mode.current = 'idle'
+          const fromKey = e.clientX === 0 && e.clientY === 0
+          openWheel(fromKey ? null : { x: e.clientX, y: e.clientY }, false)
+        }}
       >
         {overdue && (
           <div data-testid="overdue-stripe" className="absolute inset-y-0 left-0 z-10 w-1.5 bg-red" aria-hidden />
@@ -540,7 +529,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
               footerRight={
                 <span className="flex items-center gap-1">
                   <span className="font-sans text-[10px] text-muted/80" aria-hidden>
-                    {moves.length > 0 ? 'hold to move · ' : ''}swipe ← for actions
+                    {hasMoves ? 'hold to move · ' : ''}swipe ← for actions
                   </span>
                   <button
                     type="button"
@@ -560,37 +549,32 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
       </div>
 
       {wheel && (
-        <StatusWheel
-          options={moves}
+        <MoveHost
+          cheque={cheque}
+          spec={{ allowedTo, pathTo }}
           origin={wheel.origin}
-          dragFromStart={wheel.drag}
+          drag={wheel.drag}
           token={token}
-          onPick={(s) => {
+          onFinished={(changed) => {
             setWheel(null)
-            void move(s)
+            if (changed) onChanged()
           }}
-          onClose={() => setWheel(null)}
         />
       )}
 
       <Popup title="Remarks and follow-up" open={remarksOpen} onClose={() => setRemarksOpen(false)}>
         <RemarksPanel cheque={cheque} onChanged={onChanged} />
       </Popup>
-      {(canAssign || handOver) && (
+      {canAssign && (
         <Popup
-          title={handOver ? 'Hand to agent' : cheque.status === 'with_agent' ? 'Cheque with agent' : 'Bounced cheque: hold or agent'}
-          open={assignOpen || handOver}
-          onClose={() => {
-            setAssignOpen(false)
-            setHandOver(false)
-          }}
+          title={cheque.status === 'with_agent' ? 'Cheque with agent' : 'Bounced cheque: hold or agent'}
+          open={assignOpen}
+          onClose={() => setAssignOpen(false)}
         >
           <AssignAgentPanel
             cheque={cheque}
-            moveTo={handOver ? 'with_agent' : undefined}
             onDone={() => {
               setAssignOpen(false)
-              setHandOver(false)
               onChanged()
             }}
           />

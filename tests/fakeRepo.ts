@@ -1,5 +1,5 @@
-import { addDays, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type Party, type Remark } from '../src/data/chequeRepo'
-import { ALLOWED_ROWS, transitionsFor } from '../src/data/transitions'
+import { addDays, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Party, type Remark } from '../src/data/chequeRepo'
+import { ALLOWED_ROWS, multiHopPaths, transitionsFor } from '../src/data/transitions'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { nextBankColor } from '../src/lib/bankColors'
 import type { ChequeStatus } from '../src/data/transitions'
@@ -49,6 +49,9 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
   const receipts: { chequeId: string; amountPaisa: bigint }[] = []
   const allowed: AllowedTransition[] = ALLOWED_ROWS.map((r) => ({ ...r }))
   const remarks: (Remark & { chequeId: string })[] = []
+  const events: (ChequeEvent & { chequeId: string })[] = []
+  const logEvent = (chequeId: string, from: ChequeStatus | null, to: ChequeStatus, note = '') =>
+    events.unshift({ id: `e${events.length + 1}`, chequeId, at: new Date().toISOString(), kind: from === to ? 'edited' : 'move', from, to, note, actor: 'Test User' })
   return {
     async listAllowedTransitions() {
       return allowed.map((a) => ({ ...a }))
@@ -61,12 +64,14 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
     async recordReceipt(i) {
       const c = rows.find((r) => r.id === i.chequeId)
       if (!c) throw new Error('cheque not found')
-      if (c.status !== 'bounced' && c.status !== 'partial_cash') throw new Error('receipts are only accepted on bounced or partial_cash cheques')
+      if (!['deposited', 'bounced', 'partial_cash'].includes(c.status)) throw new Error('receipts are only accepted on deposited, bounced or partial_cash cheques')
+      const before = c.status
       const bal = await this.getBalance(i.chequeId)
       if (i.amountPaisa <= 0n || i.amountPaisa > bal) throw new Error('receipt amount exceeds the outstanding balance')
       receipts.push({ chequeId: i.chequeId, amountPaisa: i.amountPaisa })
       c.status = i.amountPaisa === bal ? 'closed_full_cash' : 'partial_cash'
       c.version += 1
+      logEvent(c.id, before, c.status, i.note)
     },
     async listCheques() {
       return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined, bankKind: banks.find((b) => b.name === r.bank)?.kind ?? undefined }))
@@ -83,14 +88,38 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
         agentId: i.agentId ?? undefined, agent: agents.find((a) => a.id === i.agentId)?.name, note: i.note,
       })
     },
-    async transitionCheque(id, to, version) {
+    async transitionCheque(id, to, version, opts) {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
       if (!moves[c.status].includes(to)) throw new Error(`Illegal transition ${c.status} -> ${to}`)
+      if (to === 'partial_cash' || (to === 'closed_full_cash' && !['deposited', 'enquiry', 'redeposit'].includes(c.status))) {
+        throw new Error(`use record_receipt to move a cheque to ${to}`)
+      }
       if (to === 'with_agent' && !c.agentId) throw new Error('assign an agent before moving the cheque to with_agent')
+      const from = c.status
       c.status = to
       c.version += 1
+      if (to === 'bounced' && opts?.nextActionDate) c.nextActionDate = opts.nextActionDate
+      logEvent(c.id, from, to, opts?.note)
+    },
+    async moveChequePath(id, to, version, opts) {
+      const c = rows.find((r) => r.id === id)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      const path = multiHopPaths(role, c.status, allowed)[to]
+      if (!path) throw new Error(`no allowed path from ${c.status} to ${to} for role ${role}`)
+      for (let i = 1; i < path.length; i++) {
+        const last = i === path.length - 1
+        const from = c.status
+        c.status = path[i]
+        c.version += 1
+        logEvent(c.id, from, path[i], last ? opts?.note : `via path to ${to}`)
+      }
+      if (to === 'bounced' && opts?.nextActionDate) c.nextActionDate = opts.nextActionDate
+    },
+    async listEvents(chequeId) {
+      return events.filter((e) => e.chequeId === chequeId).map(({ chequeId: _c, ...e }) => ({ ...e }))
     },
     async adminResetStatus(id, to, version, reason) {
       const c = rows.find((r) => r.id === id)
@@ -106,7 +135,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
-      if (!['bounced', 'partial_cash', 'stale'].includes(c.status)) throw new Error(`Illegal transition ${c.status} -> replaced`)
+      if (!['bounced', 'partial_cash'].includes(c.status)) throw new Error(`Illegal transition ${c.status} -> replaced`)
       const bal = await this.getBalance(id)
       c.status = 'replaced'
       c.version += 1
@@ -153,7 +182,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
-      if (['cleared', 'closed_full_cash', 'replaced', 'party_flagged'].includes(c.status)) {
+      if (['closed_full_cash', 'replaced', 'party_flagged'].includes(c.status)) {
         throw new Error(`cheque in status ${c.status} can no longer be edited`)
       }
       if (patch.amountPaisa !== undefined) {
@@ -219,6 +248,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
         c.version += 1
       }
       remarks.unshift({ id: `r${remarks.length + 1}`, chequeId, at: new Date().toISOString(), note: text, author: 'Test User', nextActionDate })
+      events.unshift({ id: `e${events.length + 1}`, chequeId, at: new Date().toISOString(), kind: 'remark', from: c.status, to: c.status, note: text, actor: 'Test User' })
     },
     async listRemarks(chequeId) {
       return remarks.filter((r) => r.chequeId === chequeId).map(({ chequeId: _c, ...r }) => ({ ...r }))

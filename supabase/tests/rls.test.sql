@@ -1,3 +1,4 @@
+-- UNVERIFIED after status rework (0015): edited 2026-12-02 without a local database (Docker down).
 -- Card P11 — RLS behaviour test (pgTAP)
 -- Spec: docs/audit/opus-review.md section C.2 (data model) and C.5 (role permissions),
 -- lines 141-154 and 202-213.
@@ -65,7 +66,7 @@ select is(
 select throws_ok(
     $$
     update public.cheques
-       set status = 'cleared'
+       set status = 'closed_full_cash'
      where id = 'e0000000-0000-0000-0000-00000000e0a1'
     $$,
     NULL,

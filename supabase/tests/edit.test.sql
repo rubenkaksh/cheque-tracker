@@ -1,9 +1,10 @@
+-- UNVERIFIED after status rework (0015): edited 2026-12-02 without a local database (Docker down). The pdc_hold maturity case was removed with the status.
 -- Edit RPCs test (pgTAP): update_cheque, update_bank, update_party, set_profile_active.
 -- Verify: npx supabase test db
 
 begin;
 
-select plan(17);
+select plan(16);
 
 insert into auth.users (id, aud, role, email) values
     ('ad000000-0000-0000-0000-0000000000e1', 'authenticated', 'authenticated', 'edit-admin@test.invalid'),
@@ -18,7 +19,7 @@ insert into public.parties (id, name) values
     ('c0000000-0000-0000-0000-0000000000e1', 'Edit Party One'),
     ('c0000000-0000-0000-0000-0000000000e2', 'Edit Party Two');
 
--- c1 in_office, c2 in_office (dedupe target), c3 pdc_hold, c4 cleared, c5 bounced with a receipt.
+-- c1 in_office, c2 in_office (dedupe target), c3 in_office, c4 closed_full_cash, c5 bounced with a receipt.
 insert into public.cheques (
     id, ref_code, party_id, bank_id, cheque_no, cheque_no_norm, amount_paisa,
     maturity_date, received_date, status, created_by
@@ -30,8 +31,8 @@ select ('e0000000-0000-0000-0000-0000000000' || v.n)::uuid, 'CHQ-EDIT-' || v.n,
 from (values
     ('f1', '100001', 30, 'in_office'),
     ('f2', '100002', 30, 'in_office'),
-    ('f3', '100003', 30, 'pdc_hold'),
-    ('f4', '100004', -3, 'cleared'),
+    ('f3', '100003', 30, 'in_office'),
+    ('f4', '100004', -3, 'closed_full_cash'),
     ('f5', '100005', -3, 'bounced')
 ) as v (n, no, mat, st);
 
@@ -68,7 +69,7 @@ select throws_ok(
 );
 select throws_ok(
     $$ select public.update_cheque('e0000000-0000-0000-0000-0000000000f4', 1, '{"cheque_no":"100011"}') $$,
-    'P0001', 'cheque in status cleared can no longer be edited', 'terminal cheque edit raises'
+    'P0001', 'cheque in status closed_full_cash can no longer be edited', 'terminal cheque edit raises'
 );
 select throws_ok(
     $$ select public.update_cheque('e0000000-0000-0000-0000-0000000000f5', 1, '{"amount_paisa":50000}') $$,
@@ -79,13 +80,8 @@ select throws_ok(
     'P0001', 'duplicate cheque: same bank, cheque number and party already exists', 'dedupe clash raises'
 );
 select throws_ok(
-    $$ select public.update_cheque('e0000000-0000-0000-0000-0000000000f2', 1, '{"status":"cleared"}') $$,
+    $$ select public.update_cheque('e0000000-0000-0000-0000-0000000000f2', 1, '{"status":"closed_full_cash"}') $$,
     'P0001', 'field status cannot be edited', 'unknown patch key raises'
-);
-select throws_ok(
-    format($$ select public.update_cheque('e0000000-0000-0000-0000-0000000000f3', 1, '{"maturity_date":"%s"}') $$,
-           current_date - 1),
-    'P0001', 'pdc_hold needs a maturity_date in the future', 'pdc_hold maturity into the past raises'
 );
 select throws_ok(
     $$ select public.update_bank('d0000000-0000-0000-0000-0000000000e2', '{"name":"  edit BANK one "}') $$,

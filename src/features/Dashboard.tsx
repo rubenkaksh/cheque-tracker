@@ -4,9 +4,10 @@ import { AppstoreOutlined, FileExcelOutlined, FilterOutlined, UnorderedListOutli
 import { ACCEPT } from './import/readWorkbook'
 import { listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
-import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
+import { ALL_STATUSES, isTerminal, labelFor, multiHopPaths, type ChequeStatus } from '../data/transitions'
 import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
 import ChequeTable from './ChequeTable'
+import type { MoveSpec } from './MoveHost'
 import ChequeWidget from './ChequeWidget'
 import Popup from './Popup'
 import { STATUS_ICONS } from './statusIcons'
@@ -92,6 +93,8 @@ export default function Dashboard({
 
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
     allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
+  const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
+  const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
   const open = all.filter((c) => !isTerminal(c.status))
   const dueToday = open.filter((c) => c.maturityDate === today).length
@@ -301,6 +304,8 @@ export default function Dashboard({
           cheques={rows}
           showAgent
           onDelete={role === 'admin' ? (c) => confirmDeleteCheque(c, () => void load()) : undefined}
+          moveFor={moveSpec}
+          onChanged={() => void load()}
         />
       ) : rows.length === 0 ? (
         <Empty description="No cheques match" />
@@ -318,6 +323,7 @@ export default function Dashboard({
               cheque={c}
               overdue={!isTerminal(c.status) && c.maturityDate < today}
               allowedTo={movesFor(c.status)}
+              pathTo={pathsFor(c.status)}
               onChanged={() => void load()}
               locked={editLocked && editingId !== c.id}
               onEditingChange={(on) => setEditingId((cur) => (on ? c.id : cur === c.id ? null : cur))}

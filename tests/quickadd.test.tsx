@@ -130,7 +130,7 @@ describe('editing cheques', () => {
   )
 
   it('Edit is hidden on terminal statuses and for agents', () => {
-    for (const s of ['cleared', 'closed_full_cash', 'replaced', 'party_flagged'] as ChequeStatus[]) {
+    for (const s of ['closed_full_cash', 'replaced', 'party_flagged'] as ChequeStatus[]) {
       const r = as('admin', widget(s))
       expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
       r.unmount()
