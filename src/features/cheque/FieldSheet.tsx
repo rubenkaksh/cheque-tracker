@@ -7,7 +7,7 @@ import { labelFor, type ChequeStatus } from '../../data/transitions'
 import { bankColor } from '../../lib/bankColors'
 import { addDays } from '../../data/chequeRepo'
 import { formatBsAd, todayKathmandu } from '../../lib/bsdate'
-import BsDateField from '../BsDateField'
+import BsCalendar from '../BsCalendar'
 import Popup, { isTouchDevice } from '../Popup'
 import QuickAddAgent from '../QuickAddAgent'
 import { FIELD_LABEL } from './fields'
@@ -189,7 +189,7 @@ export function AgentSheet({
   )
 }
 
-/** BS date sheet: quick chips, then the BS year / month / day pickers and an explicit Set. */
+/** BS date sheet: quick chips in one row, then a month grid. Tapping a day commits (no Set button). */
 export function DateSheet({
   open,
   onClose,
@@ -205,7 +205,6 @@ export function DateSheet({
   onPick: (adIso: string) => void
 }) {
   const today = todayKathmandu()
-  const [picked, setPicked] = useState<string | null>(value ?? null)
   const base = receivedDate ?? today
   const chips: [string, string][] =
     field === 'receivedDate'
@@ -223,22 +222,21 @@ export function DateSheet({
         ]
   return (
     <Popup title={FIELD_LABEL[field]} open={open} onClose={onClose}>
-      <div className="mb-4 flex flex-wrap gap-2" aria-label="Quick dates">
+      <div className="-mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Quick dates">
         {chips.map(([label, ad]) => (
-          <Button key={label} shape="round" onClick={() => onPick(ad)} title={formatBsAd(ad)}>
+          <Button
+            key={label}
+            shape="round"
+            className="shrink-0"
+            disabled={field === 'receivedDate' && ad > today}
+            onClick={() => onPick(ad)}
+            title={formatBsAd(ad)}
+          >
             {label}
           </Button>
         ))}
       </div>
-      <BsDateField
-        label={FIELD_LABEL[field]}
-        value={picked}
-        max={field === 'receivedDate' ? today : undefined}
-        onChange={setPicked}
-      />
-      <Button type="primary" block className="!mt-4" disabled={!picked} onClick={() => picked && onPick(picked)}>
-        Set date
-      </Button>
+      <BsCalendar value={value} max={field === 'receivedDate' ? today : undefined} onPick={onPick} />
     </Popup>
   )
 }

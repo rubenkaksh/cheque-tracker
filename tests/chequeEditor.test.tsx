@@ -9,7 +9,7 @@ import { addDays, setRepo, type ChequeRepo } from '../src/data/chequeRepo'
 import { AuthContext } from '../src/lib/auth'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { makeFakeRepo } from './fakeRepo'
-import { pickAd } from './bsPick'
+import { pickCalendarAd } from './bsPick'
 
 const h = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'agent' }))
 
@@ -124,8 +124,7 @@ describe('new cheque page', () => {
     as('admin', <NewChequePage onDone={() => {}} />)
     await userEvent.click(await screen.findByTestId('slot-maturityDate'))
     await dialog('Maturity date')
-    await pickAd('Maturity date', dayjs(addDays(todayKathmandu(), -300)).format('YYYY-MM-DD'))
-    await userEvent.click(screen.getByRole('button', { name: 'Set date' }))
+    await pickCalendarAd(dayjs(addDays(todayKathmandu(), -300)).format('YYYY-MM-DD'))
     expect(await screen.findByText(/more than 6 months before the received date/)).toBeInTheDocument()
   })
 
