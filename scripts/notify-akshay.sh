@@ -3,6 +3,8 @@
 # Usage: scripts/notify-akshay.sh "what changed"      (no argument: uses the last git commit subject)
 # Config (env or .env.whatsapp, never committed): WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, AKSHAY_WA_NUMBER
 #   (digits only, with country code, e.g. 97798XXXXXXXX), optional WHATSAPP_TEMPLATE (default hello_world).
+# NOTE: the default hello_world template only says "Hello World"; set WHATSAPP_TEMPLATE to an approved template
+# with one body variable to deliver the change text (language code is en).
 # Without all three it prints the message and exits 0 (dry run), so it is safe to wire into a deploy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,6 +28,7 @@ else
 fi
 
 out=$(mktemp)
+trap 'rm -f "$out"' EXIT
 code=$(curl -sS -o "$out" -w '%{http_code}' \
   -H "Authorization: Bearer ${WHATSAPP_TOKEN}" -H 'Content-Type: application/json' \
   -d "$payload" "https://graph.facebook.com/v21.0/${WHATSAPP_PHONE_ID}/messages")
