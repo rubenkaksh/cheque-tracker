@@ -8,7 +8,7 @@ import { bankColor } from '../../lib/bankColors'
 import { addDays } from '../../data/chequeRepo'
 import { formatBsAd, todayKathmandu } from '../../lib/bsdate'
 import BsDateField from '../BsDateField'
-import Popup from '../Popup'
+import Popup, { isTouchDevice } from '../Popup'
 import QuickAddAgent from '../QuickAddAgent'
 import { FIELD_LABEL } from './fields'
 
@@ -79,7 +79,8 @@ export function BankSheet({
   return (
     <Popup title={FIELD_LABEL.bank} open={open} onClose={onClose}>
       <Input
-        autoFocus
+        // phones: the keyboard would cover the list, so the search stays visible but is not focused for you
+        autoFocus={!isTouchDevice()}
         allowClear
         aria-label="Find bank"
         placeholder={canAdd ? 'Find or add a bank / SACCOS' : 'Find a bank / SACCOS'}
@@ -96,7 +97,7 @@ export function BankSheet({
         className="mb-3"
       />
       {error && <Alert type="error" showIcon message={error} className="mb-3" />}
-      <div className="flex max-h-[45vh] flex-col gap-1 overflow-y-auto" role="listbox" aria-label="Banks" id="bank-options">
+      <div className="flex flex-col gap-1" role="listbox" aria-label="Banks" id="bank-options">
         {shown.map((b, i) => (
           <button
             key={b.id}
