@@ -33,3 +33,18 @@ export async function pickAd(label: string, adIso: string) {
   const bs = adToBs(adIso)
   await pickBs(label, bs.year, bs.month, bs.day)
 }
+
+/** Pick an AD date in the open BS calendar grid: step months with the arrows, then tap the day. */
+export async function pickCalendarAd(adIso: string) {
+  const bs = adToBs(adIso)
+  const want = `${BS_MONTH_NAMES[bs.month - 1]} ${bs.year}`
+  for (let i = 0; i < 12 * 95; i++) {
+    const title = (await screen.findByTestId('bs-month-title')).textContent ?? ''
+    if (title === want) break
+    const [m, y] = [title.split(' ')[0], Number(title.split(' ')[1])]
+    const cur = y * 12 + BS_MONTH_NAMES.indexOf(m)
+    const target = bs.year * 12 + (bs.month - 1)
+    await userEvent.click(screen.getByRole('button', { name: target > cur ? 'Next month' : 'Previous month' }))
+  }
+  await userEvent.click(screen.getByRole('gridcell', { name: `${BS_MONTH_NAMES[bs.month - 1]} ${bs.day}, ${bs.year}` }))
+}

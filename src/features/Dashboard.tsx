@@ -8,7 +8,9 @@ import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/t
 import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
 import ChequeTable from './ChequeTable'
 import ChequeWidget from './ChequeWidget'
+import { isOverdue } from '../lib/overdue'
 import Popup from './Popup'
+import { STATUS_ICONS } from './statusIcons'
 import { toPaisa } from '../lib/money'
 import { confirmDeleteCheque } from './confirmDelete'
 
@@ -18,7 +20,6 @@ import { confirmDeleteCheque } from './confirmDelete'
 // part-paid ones and every open cheque past its maturity date.
 type Range = 'today' | 'bounced' | 'month' | 'all'
 const isBounced = (c: Cheque) => c.status === 'bounced' || c.status === 'partial_cash'
-const isOverdue = (c: Cheque, today: string) => !isTerminal(c.status) && c.maturityDate < today
 type Layout = 'list' | 'grid'
 
 const LAYOUT_KEY = 'ct.dashboard.layout'
@@ -66,6 +67,9 @@ export default function Dashboard({
   const [minAmt, setMinAmt] = useState('')
   const [maxAmt, setMaxAmt] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  // Id of the one card in inline edit. While set, every other card is inert and re-sorting actions are off.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editLocked = editingId !== null
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -140,6 +144,7 @@ export default function Dashboard({
           <div className={range === 'month' ? 'hidden' : 'hidden lg:block'} data-testid="layout-toggle">
             <Segmented<Layout>
               aria-label="Card layout"
+              disabled={editLocked}
               value={layout}
               onChange={setLayout}
               options={[
@@ -167,7 +172,7 @@ export default function Dashboard({
               />
             </>
           )}
-          <Button type="primary" size="large" onClick={onNew}>
+          <Button type="primary" size="large" onClick={onNew} disabled={editLocked}>
             New cheque
           </Button>
         </div>
@@ -185,6 +190,7 @@ export default function Dashboard({
       <div className="mb-4 flex flex-col gap-3">
         <div className="overflow-x-auto">
           <Segmented<Range>
+            disabled={editLocked}
             value={range}
             onChange={setRange}
             options={[
@@ -197,11 +203,12 @@ export default function Dashboard({
         </div>
         <div className="flex gap-2">
           <Badge count={activeFilters} offset={[-4, 4]}>
-            <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} data-testid="open-filters">
+            <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} data-testid="open-filters" disabled={editLocked}>
               Filters
             </Button>
           </Badge>
           <Input.Search
+            disabled={editLocked}
             allowClear
             placeholder="Party or cheque no"
             onChange={(e) => setQ(e.target.value)}
@@ -219,7 +226,13 @@ export default function Dashboard({
               placeholder="Any status"
               value={status}
               onChange={setStatus}
-              options={ALL_STATUSES.map((s) => ({ value: s, label: labelFor(s) }))}
+              options={ALL_STATUSES.map((s) => ({ value: s, label: (
+                  <span className="inline-flex items-center gap-2">
+                    {STATUS_ICONS[s]}
+                    {labelFor(s)}
+                  </span>
+                ),
+              }))}
             />
           </label>
           <label className="flex flex-col gap-1 text-sm">
@@ -309,6 +322,8 @@ export default function Dashboard({
               overdue={isOverdue(c, today)}
               allowedTo={movesFor(c.status)}
               onChanged={() => void load()}
+              locked={editLocked && editingId !== c.id}
+              onEditingChange={(on) => setEditingId((cur) => (on ? c.id : cur === c.id ? null : cur))}
             />
           ))}
         </div>

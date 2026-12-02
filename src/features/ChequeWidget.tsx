@@ -26,7 +26,8 @@ import {
   type ChequePatch,
   type Party,
 } from '../data/chequeRepo'
-import { bankColor } from '../lib/bankColors'
+import BankBanner from './cheque/BankBanner'
+import { STATUS_ICONS } from './statusIcons'
 import { normaliseChequeNo } from '../lib/validation'
 import ChequeFace from './cheque/ChequeFace'
 import ChequeEditor from './cheque/ChequeEditor'
@@ -48,6 +49,10 @@ interface Props {
   /** Statuses the CURRENT role may move this cheque to (from allowed_transitions). */
   allowedTo: ChequeStatus[]
   onChanged: () => void
+  /** Another card is in inline edit: this one is dimmed and fully inert. */
+  locked?: boolean
+  /** Told when this card enters or leaves inline edit (Dashboard keeps one card in edit at a time). */
+  onEditingChange?: (editing: boolean) => void
 }
 
 /** transition_cheque refuses these: they only happen through record_receipt. */
@@ -93,11 +98,15 @@ function draftOf(c: Cheque, banks: Bank[]): Draft {
   }
 }
 
-export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: Props) {
+export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, locked = false, onEditingChange }: Props) {
   const { role } = useAuth()
   const [cashOpen, setCashOpen] = useState(false)
   // ── inline edit: the card itself becomes editable, one field saved at a time ──
   const [editing, setEditing] = useState(false)
+  const editingRef = useRef(false)
+  editingRef.current = editing
+  const onEditingChangeRef = useRef(onEditingChange)
+  onEditingChangeRef.current = onEditingChange
   const [lists, setLists] = useState<{ banks: Bank[]; agents: Agent[]; parties: Party[] }>({ banks: [], agents: [], parties: [] })
   const [draft, setDraft] = useState<Draft>(() => draftOf(cheque, []))
   const [active, setActive] = useState<FieldId | null>(null)
@@ -144,8 +153,32 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cheque])
 
+  function endEdit() {
+    setEditing(false)
+    setActive(null)
+    setFieldErr({})
+    onEditingChange?.(false)
+  }
+
+  // Escape on a laptop = Done (a field sheet that is open takes the first Escape itself).
+  useEffect(() => {
+    if (!editing || active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') endEdit()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, active])
+
+  // The edit lock must also clear if this card unmounts mid-edit (filtered out, reloaded away).
+  useEffect(() => () => {
+    if (editingRef.current) onEditingChangeRef.current?.(false)
+  }, [])
+
   function startEdit() {
     setEditing(true)
+    onEditingChange?.(true)
     setFieldErr({})
     setActive(null)
     versionRef.current = cheque.version
@@ -261,8 +294,18 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
     setWheel({ origin, drag })
   }
 
+  /** Pointers currently down on the card face: a second one is a pinch, never a hold or swipe. */
+  const pointers = useRef(new Set<number>())
+
   function onPointerDown(e: React.PointerEvent) {
-    if (e.button !== 0 || wheel || editing) return
+    pointers.current.add(e.pointerId)
+    if (pointers.current.size > 1) {
+      window.clearTimeout(holdTimer.current)
+      if (mode.current === 'swipe') snapTo(0)
+      mode.current = 'idle'
+      return
+    }
+    if (e.button !== 0 || wheel || editing || locked) return
     cancelAnim.current()
     mode.current = 'pending'
     startPt.current = { x: e.clientX, y: e.clientY, baseX: xRef.current }
@@ -304,7 +347,13 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
     setXNow(nx)
   }
 
-  function onPointerUp() {
+  /** A pointer that left or lost capture without a pointerup must not stay counted: a stale id would keep every later hold dead. */
+  function forgetPointer(e: React.PointerEvent) {
+    pointers.current.delete(e.pointerId)
+  }
+
+  function onPointerUp(e: React.PointerEvent) {
+    pointers.current.delete(e.pointerId)
     window.clearTimeout(holdTimer.current)
     const m = mode.current
     mode.current = 'idle'
@@ -347,12 +396,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
   const token = (
     <div className="w-44 overflow-hidden rounded-md border border-line bg-[#fbf8ee] shadow-card">
       <div className="px-2 pt-1.5">
-        <span
-          className="inline-block max-w-full truncate rounded-sm px-1.5 py-0.5 align-top font-display text-[11px] font-extrabold uppercase tracking-[0.1em] text-white"
-          style={{ background: bankColor(cheque.bank, cheque.bankColor) }}
-        >
-          {cheque.bank}
-        </span>
+        <BankBanner name={cheque.bank} color={cheque.bankColor} kind={cheque.bankKind} small />
       </div>
       <div className="px-2 py-1.5">
         <div className="truncate text-xs font-medium">{cheque.party}</div>
@@ -365,7 +409,10 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
     <div
       data-testid="cheque-widget"
       data-overdue={overdue}
-      className={`relative overflow-hidden rounded-md border bg-ink shadow-card ${editing ? 'border-green-2' : 'border-line'}`}
+      data-locked={locked || undefined}
+      inert={locked}
+      style={locked ? { opacity: 0.45 } : undefined}
+      className={`relative overflow-hidden rounded-md border bg-ink shadow-card transition-opacity ${editing ? 'border-green-2' : 'border-line'}`}
     >
       <div
         ref={trayRef}
@@ -381,6 +428,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
           <button
             key={a.key}
             type="button"
+            tabIndex={editing ? -1 : undefined}
             onClick={() => {
               snapTo(0)
               a.onClick()
@@ -400,11 +448,13 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
         data-testid="card-face"
         data-editing={editing || undefined}
         className={`relative bg-[#fbf8ee] p-3 ${editing ? '' : 'select-none [-webkit-touch-callout:none]'}`}
-        style={{ transform: `translateX(${x}px)`, touchAction: 'pan-y' }}
+        style={{ transform: `translateX(${x}px)`, touchAction: 'pan-y pinch-zoom' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={forgetPointer}
+        onLostPointerCapture={forgetPointer}
         onContextMenu={(e) => e.preventDefault()}
       >
         {overdue && (
@@ -422,7 +472,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
             </div>
           )
           const statusTag = (
-            <Tag color={colorFor(cheque.status)} className="!m-0">
+            <Tag color={colorFor(cheque.status)} icon={STATUS_ICONS[cheque.status]} className="!m-0">
               {labelFor(cheque.status)}
             </Tag>
           )
@@ -451,7 +501,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
                 canAddAgent
                 onBankAdded={(b) => setLists((l) => ({ ...l, banks: [...l.banks, b] }))}
                 onAgentAdded={(a) => setLists((l) => ({ ...l, agents: [...l.agents, a] }))}
-                fallback={{ bank: cheque.bank, bankColor: cheque.bankColor, agent: cheque.agent }}
+                fallback={{ bank: cheque.bank, bankColor: cheque.bankColor, bankKind: cheque.bankKind, agent: cheque.agent }}
                 flags={flags}
                 statusTag={statusTag}
                 extra={followUp}
@@ -459,11 +509,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
                   <button
                     type="button"
                     data-testid="edit-done"
-                    onClick={() => {
-                      setEditing(false)
-                      setActive(null)
-                      setFieldErr({})
-                    }}
+                    onClick={endEdit}
                     className="ml-1 inline-flex items-center gap-1 rounded-full bg-green px-2.5 py-1 text-xs font-semibold text-white active:brightness-90"
                   >
                     <CheckOutlined aria-hidden /> Done
@@ -477,6 +523,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged }: 
               v={{
                 bank: cheque.bank,
                 bankColor: cheque.bankColor,
+                bankKind: cheque.bankKind,
                 party: cheque.party,
                 amountText: formatNpr(Number(cheque.amountPaisa)),
                 chequeNo: cheque.chequeNoNorm,

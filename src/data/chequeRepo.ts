@@ -8,6 +8,8 @@ export interface Cheque {
   bank: string
   /** The bank's colour (#rrggbb); tints only the bank name on the card. */
   bankColor?: string
+  /** The bank's kind; picks the bank / SACCOS icon. */
+  bankKind?: BankKind
   party: string
   chequeNoNorm: string
   amountPaisa: bigint
@@ -140,6 +142,8 @@ export interface AllowedTransition {
 export interface ChequeRepo {
   listCheques(): Promise<Cheque[]>
   addCheque(input: NewCheque): Promise<void>
+  /** Admin only, audited: set any non-money status (T365). Needs a reason. */
+  adminResetStatus(id: string, toStatus: ChequeStatus, version: number, reason: string): Promise<void>
   transitionCheque(id: string, toStatus: ChequeStatus, version: number): Promise<void>
   /** Active banks only, unless includeInactive is true. */
   listBanks(includeInactive?: boolean): Promise<Bank[]>
@@ -193,7 +197,7 @@ interface Row {
   next_action_date: string | null
   version: number
   agent_id: string | null
-  banks: { name: string; color?: string | null } | null
+  banks: { name: string; color?: string | null; kind?: BankKind | null } | null
   parties: { name: string } | null
 }
 
@@ -223,7 +227,7 @@ export const supabaseRepo: ChequeRepo = {
     const { data, error } = await sb
       .from('cheques')
       .select(
-        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color), parties(name)',
+        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color, kind), parties(name)',
       )
       .order('maturity_date', { ascending: true })
     if (error) fail(error)
@@ -238,6 +242,7 @@ export const supabaseRepo: ChequeRepo = {
       id: r.id,
       bank: r.banks?.name ?? '',
       bankColor: r.banks?.color ?? undefined,
+    bankKind: r.banks?.kind ?? undefined,
       party: r.parties?.name ?? '',
       chequeNoNorm: r.cheque_no_norm,
       amountPaisa: BigInt(r.amount_paisa),
@@ -275,6 +280,16 @@ export const supabaseRepo: ChequeRepo = {
       cheque_id: id,
       to_status: toStatus,
       expected_version: version,
+    })
+    if (error) fail(error)
+  },
+
+  async adminResetStatus(id, toStatus, version, reason) {
+    const { error } = await getSupabase().rpc('admin_reset_status', {
+      cheque_id: id,
+      expected_version: version,
+      new_status: toStatus,
+      reason,
     })
     if (error) fail(error)
   },
@@ -489,6 +504,8 @@ export const listCheques = () => active.listCheques()
 export const addCheque = (i: NewCheque) => active.addCheque(i)
 export const transitionCheque = (id: string, to: ChequeStatus, version: number) =>
   active.transitionCheque(id, to, version)
+export const adminResetStatus = (id: string, to: ChequeStatus, version: number, reason: string) =>
+  active.adminResetStatus(id, to, version, reason)
 export const listBanks = (includeInactive?: boolean) => active.listBanks(includeInactive)
 export const listAgents = (includeInactive?: boolean) => active.listAgents(includeInactive)
 export const listParties = () => active.listParties()

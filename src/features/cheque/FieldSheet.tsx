@@ -7,8 +7,10 @@ import { labelFor, type ChequeStatus } from '../../data/transitions'
 import { bankColor } from '../../lib/bankColors'
 import { addDays } from '../../data/chequeRepo'
 import { formatBsAd, todayKathmandu } from '../../lib/bsdate'
-import BsDateField from '../BsDateField'
-import Popup from '../Popup'
+import BsCalendar from '../BsCalendar'
+import BankKindIcon from './BankKindIcon'
+import { STATUS_ICONS } from '../statusIcons'
+import Popup, { isTouchDevice } from '../Popup'
 import QuickAddAgent from '../QuickAddAgent'
 import { FIELD_LABEL } from './fields'
 
@@ -79,7 +81,8 @@ export function BankSheet({
   return (
     <Popup title={FIELD_LABEL.bank} open={open} onClose={onClose}>
       <Input
-        autoFocus
+        // phones: the keyboard would cover the list, so the search stays visible but is not focused for you
+        autoFocus={!isTouchDevice()}
         allowClear
         aria-label="Find bank"
         placeholder={canAdd ? 'Find or add a bank / SACCOS' : 'Find a bank / SACCOS'}
@@ -96,7 +99,7 @@ export function BankSheet({
         className="mb-3"
       />
       {error && <Alert type="error" showIcon message={error} className="mb-3" />}
-      <div className="flex max-h-[45vh] flex-col gap-1 overflow-y-auto" role="listbox" aria-label="Banks" id="bank-options">
+      <div className="flex flex-col gap-1" role="listbox" aria-label="Banks" id="bank-options">
         {shown.map((b, i) => (
           <button
             key={b.id}
@@ -109,7 +112,7 @@ export function BankSheet({
             onClick={() => onPick(b.id)}
             className="flex items-center gap-3 rounded-md px-3 py-2.5 text-left hover:bg-paper active:bg-line data-[active]:bg-paper data-[active]:ring-1 data-[active]:ring-line"
           >
-            <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: bankColor(b.name, b.color) }} aria-hidden />
+            <BankKindIcon kind={b.kind} className="h-5 w-5" style={{ color: bankColor(b.name, b.color) }} />
             <span className="flex-1 font-display text-sm font-bold uppercase tracking-[0.08em]" style={{ color: bankColor(b.name, b.color) }}>
               {b.name}
             </span>
@@ -188,7 +191,7 @@ export function AgentSheet({
   )
 }
 
-/** BS date sheet: quick chips, then the BS year / month / day pickers and an explicit Set. */
+/** BS date sheet: quick chips in one row, then a month grid. Tapping a day commits (no Set button). */
 export function DateSheet({
   open,
   onClose,
@@ -204,7 +207,6 @@ export function DateSheet({
   onPick: (adIso: string) => void
 }) {
   const today = todayKathmandu()
-  const [picked, setPicked] = useState<string | null>(value ?? null)
   const base = receivedDate ?? today
   const chips: [string, string][] =
     field === 'receivedDate'
@@ -222,22 +224,21 @@ export function DateSheet({
         ]
   return (
     <Popup title={FIELD_LABEL[field]} open={open} onClose={onClose}>
-      <div className="mb-4 flex flex-wrap gap-2" aria-label="Quick dates">
+      <div className="-mx-1 mb-2 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Quick dates">
         {chips.map(([label, ad]) => (
-          <Button key={label} shape="round" onClick={() => onPick(ad)} title={formatBsAd(ad)}>
+          <Button
+            key={label}
+            shape="round"
+            className="shrink-0"
+            disabled={field === 'receivedDate' && ad > today}
+            onClick={() => onPick(ad)}
+            title={formatBsAd(ad)}
+          >
             {label}
           </Button>
         ))}
       </div>
-      <BsDateField
-        label={FIELD_LABEL[field]}
-        value={picked}
-        max={field === 'receivedDate' ? today : undefined}
-        onChange={setPicked}
-      />
-      <Button type="primary" block className="!mt-4" disabled={!picked} onClick={() => picked && onPick(picked)}>
-        Set date
-      </Button>
+      <BsCalendar value={value} max={field === 'receivedDate' ? today : undefined} onPick={onPick} />
     </Popup>
   )
 }
@@ -262,7 +263,10 @@ export function StatusSheet({
             onClick={() => onPick(s)}
             className="flex items-center justify-between rounded-md px-3 py-2.5 text-left text-sm hover:bg-paper active:bg-line"
           >
-            {labelFor(s)}
+            <span className="flex items-center gap-2">
+              <span aria-hidden className="text-muted">{STATUS_ICONS[s]}</span>
+              {labelFor(s)}
+            </span>
             {s === value && <CheckOutlined className="text-green" aria-hidden />}
           </button>
         ))}

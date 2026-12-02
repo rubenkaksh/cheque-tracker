@@ -69,7 +69,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       c.version += 1
     },
     async listCheques() {
-      return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined }))
+      return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined, bankKind: banks.find((b) => b.name === r.bank)?.kind ?? undefined }))
     },
     async addCheque(i) {
       const bank = banks.find((b) => b.id === i.bankId)?.name ?? ''
@@ -89,6 +89,16 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
       if (!moves[c.status].includes(to)) throw new Error(`Illegal transition ${c.status} -> ${to}`)
       if (to === 'with_agent' && !c.agentId) throw new Error('assign an agent before moving the cheque to with_agent')
+      c.status = to
+      c.version += 1
+    },
+    async adminResetStatus(id, to, version, reason) {
+      const c = rows.find((r) => r.id === id)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      if (!reason.trim()) throw new Error('a reason is required to reset a status')
+      if (['partial_cash', 'closed_full_cash', 'replaced'].includes(to)) throw new Error(`cannot reset to ${to}`)
+      if (c.status === to) throw new Error(`cheque is already ${to}`)
       c.status = to
       c.version += 1
     },

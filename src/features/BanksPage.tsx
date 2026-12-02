@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Select, Switch, Table } from 'antd'
 import { listBanks, setBankActive, updateBank, type Bank, type BankKind } from '../data/chequeRepo'
 import { BANK_PALETTE, bankColor } from '../lib/bankColors'
+import BankKindIcon from './cheque/BankKindIcon'
 import Popup from './Popup'
 import QuickAddBank from './QuickAddBank'
 
@@ -148,7 +149,7 @@ export default function BanksPage() {
             dataIndex: 'name',
             render: (n: string, b) => (
               <span className="inline-flex items-center gap-2">
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: bankColor(n, b.color) }} aria-hidden />
+                <BankKindIcon kind={b.kind} className="h-5 w-5" style={{ color: bankColor(n, b.color) }} />
                 <span className="font-semibold" style={{ color: bankColor(n, b.color) }}>
                   {n}
                 </span>

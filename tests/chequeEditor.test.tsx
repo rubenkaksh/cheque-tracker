@@ -4,12 +4,13 @@ import dayjs from 'dayjs'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from '../src/features/Dashboard'
-import NewChequePage from '../src/features/cheque/NewChequePage'
+import NewChequePage, { NEW_STATUSES } from '../src/features/cheque/NewChequePage'
+import { labelFor } from '../src/data/transitions'
 import { addDays, setRepo, type ChequeRepo } from '../src/data/chequeRepo'
 import { AuthContext } from '../src/lib/auth'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { makeFakeRepo } from './fakeRepo'
-import { pickAd } from './bsPick'
+import { pickCalendarAd } from './bsPick'
 
 const h = vi.hoisted(() => ({ role: 'admin' as 'admin' | 'agent' }))
 
@@ -124,17 +125,21 @@ describe('new cheque page', () => {
     as('admin', <NewChequePage onDone={() => {}} />)
     await userEvent.click(await screen.findByTestId('slot-maturityDate'))
     await dialog('Maturity date')
-    await pickAd('Maturity date', dayjs(addDays(todayKathmandu(), -300)).format('YYYY-MM-DD'))
-    await userEvent.click(screen.getByRole('button', { name: 'Set date' }))
+    await pickCalendarAd(dayjs(addDays(todayKathmandu(), -300)).format('YYYY-MM-DD'))
     expect(await screen.findByText(/more than 6 months before the received date/)).toBeInTheDocument()
   })
 
-  it('admin picks a status; choosing an agent makes it With agent', async () => {
+  it('admin picks a status on the wheel (T364): exactly the create statuses; picking updates the chip', async () => {
     as('admin', <NewChequePage onDone={() => {}} />)
     expect(await screen.findByTestId('status-chip')).toHaveTextContent('In office')
     await userEvent.click(screen.getByTestId('status-chip'))
-    await userEvent.click((await dialog('Status')).getByRole('option', { name: /PDC hold|Hold/i }))
-    await waitFor(() => expect(screen.getByTestId('status-chip')).not.toHaveTextContent('In office'))
+    const wheel = await screen.findByTestId('status-wheel')
+    const items = within(wheel).getAllByRole('menuitem')
+    expect(items).toHaveLength(NEW_STATUSES.length)
+    for (const s of NEW_STATUSES) expect(within(wheel).getByText(labelFor(s))).toBeInTheDocument()
+    await userEvent.click(within(wheel).getByText(labelFor('pdc_hold')))
+    await waitFor(() => expect(screen.getByTestId('status-chip')).toHaveTextContent(labelFor('pdc_hold')))
+    expect(screen.queryByTestId('status-wheel')).not.toBeInTheDocument()
   })
 
   it('agent: own cheque, status With agent, no agent line to change, no bank add', async () => {
@@ -272,5 +277,24 @@ describe('bank colour', () => {
     const card = screen.getAllByTestId('cheque-widget')[0]
     expect(within(card).queryByTestId('bank-banner')).not.toBeInTheDocument()
     expect(within(card).getByTestId('bank-name')).toHaveStyle({ background: '#174d3c' })
+  })
+})
+
+describe('party field has a single border (T360 / T452)', () => {
+  beforeEach(() => setRepo(makeFakeRepo()))
+
+  it('create page: party AutoComplete is borderless and the pay-line is hidden while typing', async () => {
+    as('admin', <NewChequePage onDone={() => {}} />)
+    const slot = await screen.findByTestId('slot-party')
+    const select = slot.querySelector('.ant-select')
+    expect(select).not.toBeNull()
+    expect(select!.className).toMatch(/ant-select-(borderless|variant-borderless)/)
+    expect(screen.getByTestId('pay-line').className).not.toMatch(/border-b/)
+  })
+
+  it('pay-line returns when the party slot is not active', async () => {
+    as('admin', <NewChequePage onDone={() => {}} />)
+    await typeInto('Party name', 'Test Half{Enter}')
+    await waitFor(() => expect(screen.getByTestId('pay-line').className).toMatch(/border-b/))
   })
 })
