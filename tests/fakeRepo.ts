@@ -92,6 +92,16 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       c.status = to
       c.version += 1
     },
+    async adminResetStatus(id, to, version, reason) {
+      const c = rows.find((r) => r.id === id)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      if (!reason.trim()) throw new Error('a reason is required to reset a status')
+      if (['partial_cash', 'closed_full_cash', 'replaced'].includes(to)) throw new Error(`cannot reset to ${to}`)
+      if (c.status === to) throw new Error(`cheque is already ${to}`)
+      c.status = to
+      c.version += 1
+    },
     async replaceCheque(id, version, newChequeNo) {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')

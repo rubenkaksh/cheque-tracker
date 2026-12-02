@@ -140,6 +140,8 @@ export interface AllowedTransition {
 export interface ChequeRepo {
   listCheques(): Promise<Cheque[]>
   addCheque(input: NewCheque): Promise<void>
+  /** Admin only, audited: set any non-money status (T365). Needs a reason. */
+  adminResetStatus(id: string, toStatus: ChequeStatus, version: number, reason: string): Promise<void>
   transitionCheque(id: string, toStatus: ChequeStatus, version: number): Promise<void>
   /** Active banks only, unless includeInactive is true. */
   listBanks(includeInactive?: boolean): Promise<Bank[]>
@@ -275,6 +277,16 @@ export const supabaseRepo: ChequeRepo = {
       cheque_id: id,
       to_status: toStatus,
       expected_version: version,
+    })
+    if (error) fail(error)
+  },
+
+  async adminResetStatus(id, toStatus, version, reason) {
+    const { error } = await getSupabase().rpc('admin_reset_status', {
+      cheque_id: id,
+      expected_version: version,
+      new_status: toStatus,
+      reason,
     })
     if (error) fail(error)
   },
@@ -489,6 +501,8 @@ export const listCheques = () => active.listCheques()
 export const addCheque = (i: NewCheque) => active.addCheque(i)
 export const transitionCheque = (id: string, to: ChequeStatus, version: number) =>
   active.transitionCheque(id, to, version)
+export const adminResetStatus = (id: string, to: ChequeStatus, version: number, reason: string) =>
+  active.adminResetStatus(id, to, version, reason)
 export const listBanks = (includeInactive?: boolean) => active.listBanks(includeInactive)
 export const listAgents = (includeInactive?: boolean) => active.listAgents(includeInactive)
 export const listParties = () => active.listParties()
