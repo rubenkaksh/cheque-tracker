@@ -10,7 +10,7 @@ import { toPaisa } from '../../lib/money'
 import { normaliseChequeNo } from '../../lib/validation'
 import ChequeEditor, { amountText } from './ChequeEditor'
 import StatusWheel from '../StatusWheel'
-import { bankColor } from '../../lib/bankColors'
+import BankBanner from './BankBanner'
 import { FIELD_LABEL, REQUIRED, draftIssues, isFilled, nextEmpty, type Draft, type FieldId } from './fields'
 
 /** create_cheque accepts only these initial statuses for admins. */
@@ -157,12 +157,7 @@ export default function NewChequePage({
   const draftToken = (
     <div className="w-44 overflow-hidden rounded-md border border-line bg-[#fbf8ee] shadow-card">
       <div className="px-2 pt-1.5">
-        <span
-          className="inline-block max-w-full truncate rounded-sm px-1.5 py-0.5 align-top font-display text-[11px] font-extrabold uppercase tracking-[0.1em] text-white"
-          style={{ background: bankColor(draftBank?.name ?? '', draftBank?.color) }}
-        >
-          {draftBank?.name ?? 'Bank'}
-        </span>
+        <BankBanner name={draftBank?.name ?? 'Bank'} color={draftBank?.color} small />
       </div>
       <div className="px-2 py-1.5">
         <div className="truncate text-xs font-medium">{draft.party.trim() || 'Party'}</div>

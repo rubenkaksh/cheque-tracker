@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatAdAsBs, formatAdAsBsLong, formatBsAd } from '../../lib/bsdate'
-import { bankColor } from '../../lib/bankColors'
+import BankBanner from './BankBanner'
 import { Blank } from './Slot'
 import type { FieldId } from './fields'
 
@@ -58,13 +58,7 @@ export default function ChequeFace({ v, slot = id, blanks = false, flags, status
             'bank',
             // Banner shrink-wrapped to the name, in the bank's colour; wraps rather than clips.
             v.bank ? (
-              <span
-                data-testid="bank-name"
-                className="inline-block max-w-full rounded-sm px-2 py-0.5 font-display text-[13px] font-extrabold uppercase leading-snug tracking-[0.12em] text-white [overflow-wrap:anywhere]"
-                style={{ background: bankColor(v.bank, v.bankColor) }}
-              >
-                {v.bank}
-              </span>
+              <BankBanner name={v.bank} color={v.bankColor} testId="bank-name" />
             ) : blanks ? (
               <span
                 data-testid="bank-name"

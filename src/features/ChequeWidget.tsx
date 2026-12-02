@@ -26,7 +26,7 @@ import {
   type ChequePatch,
   type Party,
 } from '../data/chequeRepo'
-import { bankColor } from '../lib/bankColors'
+import BankBanner from './cheque/BankBanner'
 import { normaliseChequeNo } from '../lib/validation'
 import ChequeFace from './cheque/ChequeFace'
 import ChequeEditor from './cheque/ChequeEditor'
@@ -390,12 +390,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
   const token = (
     <div className="w-44 overflow-hidden rounded-md border border-line bg-[#fbf8ee] shadow-card">
       <div className="px-2 pt-1.5">
-        <span
-          className="inline-block max-w-full truncate rounded-sm px-1.5 py-0.5 align-top font-display text-[11px] font-extrabold uppercase tracking-[0.1em] text-white"
-          style={{ background: bankColor(cheque.bank, cheque.bankColor) }}
-        >
-          {cheque.bank}
-        </span>
+        <BankBanner name={cheque.bank} color={cheque.bankColor} small />
       </div>
       <div className="px-2 py-1.5">
         <div className="truncate text-xs font-medium">{cheque.party}</div>
