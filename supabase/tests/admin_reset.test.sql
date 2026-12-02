@@ -3,7 +3,7 @@
 
 begin;
 
-select plan(12);
+select plan(13);
 
 insert into auth.users (id, aud, role, email) values
     ('ad000000-0000-0000-0000-0000000000f1', 'authenticated', 'authenticated', 'rst-admin@test.invalid'),
@@ -38,6 +38,17 @@ insert into public.cheques (
 insert into public.cash_receipts (cheque_id, amount_paisa, method, received_on, received_by)
 values ('f2000000-0000-0000-0000-0000000000a2', 40000, 'cash', public.kathmandu_today(), 'ad000000-0000-0000-0000-0000000000f1');
 
+-- a plain in_office cheque with no money: the same-status check runs on it
+insert into public.cheques (
+    id, ref_code, party_id, bank_id, cheque_no, cheque_no_norm, amount_paisa,
+    maturity_date, received_date, status, created_by
+) values (
+    'f2000000-0000-0000-0000-0000000000a3', 'CHQ-RST-a3',
+    'c0000000-0000-0000-0000-0000000000f1', 'd0000000-0000-0000-0000-0000000000f1',
+    '400003', '400003', 100000, public.kathmandu_today() + 30, public.kathmandu_today() - 2,
+    'in_office', 'ad000000-0000-0000-0000-0000000000f1'
+);
+
 -- agent first
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-0000000000f2","role":"authenticated"}', true);
@@ -56,8 +67,12 @@ select throws_ok(
     NULL, NULL, 'stale version raises'
 );
 select throws_ok(
+    $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a3'::uuid, 1, 'in_office', 'same') $$,
+    'cheque is already in_office', 'same status raises (non-money cheque)'
+);
+select throws_ok(
     $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'closed_full_cash', 'same') $$,
-    'cheque is already closed_full_cash', 'same status raises'
+    NULL, NULL, 'closed_full_cash is refused as a reset target'
 );
 select throws_ok(
     $$ select public.admin_reset_status('f2000000-0000-0000-0000-0000000000a1'::uuid, 1, 'partial_cash', 'money') $$,

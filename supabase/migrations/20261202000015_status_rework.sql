@@ -12,29 +12,31 @@
 --   3) allowed_transitions and every RPC stop mentioning them.
 -- Existing cheque_events rows keep their old from/to labels (history stays truthful).
 
+-- The whole file is one transaction, so a failure part-way cannot leave cheques_guard_deleted disabled.
+begin;
+
 -- 1) Data migration. The status guard needs app.rpc; soft-deleted rows are frozen by cheques_guard_deleted,
 --    so that one trigger is switched off for this migration only (the migration runs as the table owner).
 alter table public.cheques disable trigger cheques_guard_deleted;
 
-create temporary table _status_rework on commit drop as
-select c.id as cheque_id,
-       c.status as old_status,
-       (case c.status when 'cleared' then 'closed_full_cash'
-                      else 'in_office' end)::public.cheque_status as new_status
-  from public.cheques c
- where c.status in ('stale', 'pdc_hold', 'cleared');
-
 select set_config('app.rpc', 'on', true);
-update public.cheques c
-   set status = m.new_status
-  from _status_rework m
- where c.id = m.cheque_id;
-select set_config('app.rpc', 'off', true);
-
--- cheque_events is append-only: INSERT only. actor_id stays null (a system move, not a person).
+-- One statement: the UPDATE and the event rows come from the same RETURNING, so a cheque cannot be moved
+-- without its event (or the other way round). cheque_events is append-only: INSERT only, actor_id null
+-- (a system move, not a person).
+with moved as (
+    update public.cheques c
+       set status = (case o.old_status when 'cleared' then 'closed_full_cash'
+                                       else 'in_office' end)::public.cheque_status
+      from (select id, status as old_status
+              from public.cheques
+             where status in ('stale', 'pdc_hold', 'cleared')) o
+     where c.id = o.id
+ returning c.id as cheque_id, o.old_status, c.status as new_status
+)
 insert into public.cheque_events (cheque_id, from_status, to_status, actor_id, note)
 select m.cheque_id, m.old_status, m.new_status, null, 'status rework 2026-12-02'
-  from _status_rework m;
+  from moved m;
+select set_config('app.rpc', 'off', true);
 
 alter table public.cheques enable trigger cheques_guard_deleted;
 
@@ -385,7 +387,8 @@ begin
         raise exception 'stale version: cheque was changed by someone else (expected %, found %)',
             expected_version, r.version;
     end if;
-    if r.status in ('partial_cash', 'closed_full_cash', 'replaced')
+    -- closed_full_cash is a valid source (a paid-in-full cheque closed by mistake); receipts still block the reset.
+    if r.status in ('partial_cash', 'replaced')
        or exists (select 1 from public.cash_receipts cr where cr.cheque_id = r.id) then
         raise exception 'cannot reset a cheque that has cash receipts or was replaced';
     end if;
@@ -886,3 +889,5 @@ grant execute on function public.replace_cheque(uuid, int, text, text, date) to 
 grant execute on function public.add_remark(uuid, text, date) to authenticated;
 grant execute on function public.admin_reset_status(uuid, int, public.cheque_status, text) to authenticated;
 grant execute on function public.move_cheque_path(uuid, public.cheque_status, int, text, date) to authenticated;
+
+commit;

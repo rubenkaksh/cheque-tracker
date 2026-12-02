@@ -429,6 +429,14 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
         onPointerCancel={onPointerUp}
         tabIndex={editing || locked || !hasMoves ? undefined : 0}
         aria-haspopup={hasMoves ? 'menu' : undefined}
+        onKeyDown={(e) => {
+          // Enter, Space or Shift+F10 on the focused card face (not on a control inside it) opens the menu
+          if (!hasMoves || wheel || editing || locked || e.target !== e.currentTarget) return
+          if (e.key === 'Enter' || e.key === ' ' || (e.key === 'F10' && e.shiftKey)) {
+            e.preventDefault()
+            openWheel(null, false)
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           // right-click (or the keyboard menu key) opens the same menu a long press does
@@ -557,6 +565,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
           token={token}
           onFinished={(changed) => {
             setWheel(null)
+            fgRef.current?.focus()
             if (changed) onChanged()
           }}
         />

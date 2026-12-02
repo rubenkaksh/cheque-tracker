@@ -34,6 +34,8 @@ export default function ChequeTable({
 }) {
   const [moving, setMoving] = useState<{ c: Cheque; origin: { x: number; y: number } | null; drag: boolean } | null>(null)
   const hold = useRef<{ timer?: number; x: number; y: number }>({ x: 0, y: 0 })
+  /** The row the keyboard opened the menu from: focus returns to it on close. */
+  const returnFocus = useRef<HTMLElement | null>(null)
   const canMove = (c: Cheque) => !!moveFor && moveOptions(moveFor(c)).length > 0
   const cancelHold = () => window.clearTimeout(hold.current.timer)
   const today = todayKathmandu()
@@ -59,6 +61,15 @@ export default function ChequeTable({
         },
         onPointerUp: cancelHold,
         onPointerCancel: cancelHold,
+        onKeyDown: (e) => {
+          // Enter, Space or Shift+F10 on the focused row (not on a button inside it) opens the menu
+          if (!canMove(c) || e.target !== e.currentTarget) return
+          if (e.key === 'Enter' || e.key === ' ' || (e.key === 'F10' && e.shiftKey)) {
+            e.preventDefault()
+            returnFocus.current = e.currentTarget as HTMLElement
+            setMoving({ c, origin: null, drag: false })
+          }
+        },
         onContextMenu: (e) => {
           if (!canMove(c)) return
           e.preventDefault()
@@ -167,6 +178,8 @@ export default function ChequeTable({
         }
         onFinished={(changed) => {
           setMoving(null)
+          returnFocus.current?.focus()
+          returnFocus.current = null
           if (changed) onChanged?.()
         }}
       />

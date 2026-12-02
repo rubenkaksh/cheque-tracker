@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ChequeTable from '../src/features/ChequeTable'
 import Dashboard from '../src/features/Dashboard'
 import HistoryList from '../src/features/HistoryList'
 import { moveOptions } from '../src/features/MoveHost'
@@ -10,6 +11,7 @@ import {
   ALL_STATUSES,
   ALLOWED_ROWS,
   isMatured,
+  isTerminal,
   labelFor,
   multiHopPaths,
   transitionsFor,
@@ -304,5 +306,86 @@ describe('History list', () => {
     expect((await listEvents(c.id))[0]).toMatchObject({ from: 'in_office', to: 'deposited', note: 'to Himalaya bank' })
     render(<HistoryList chequeId={c.id} />)
     expect(await screen.findByText('to Himalaya bank')).toBeInTheDocument()
+  })
+})
+
+describe('keyboard access to the move menu', () => {
+  const keys = [
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+    ['Shift+F10', '{Shift>}{F10}{/Shift}'],
+  ] as const
+
+  describe.each(keys)('card face, %s', (_name, seq) => {
+    it('opens the menu from the focused face, and focus returns to the face on close', async () => {
+      const repo = makeFakeRepo('admin')
+      setRepo(repo)
+      as('admin', <Dashboard />)
+      await screen.findByTestId('today')
+      await userEvent.click(await screen.findByText('All'))
+      await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Test Traders')
+      await waitFor(() => expect(screen.getAllByTestId('cheque-widget')).toHaveLength(1))
+      const face = within(screen.getByTestId('cheque-widget')).getByTestId('card-face')
+      act(() => face.focus())
+      await userEvent.keyboard(seq)
+      await screen.findByRole('menu')
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+      expect(face).toHaveFocus()
+    })
+  })
+
+  describe.each(keys)('month-view row, %s', (_name, seq) => {
+    it('opens the menu from the focused row, and focus returns to the row on close', async () => {
+      const repo = makeFakeRepo('admin')
+      setRepo(repo)
+      const all = await repo.listCheques()
+      const cheque = all.find((c) => c.status === 'in_office')!
+      const t = transitionsFor('admin')
+      as(
+        'admin',
+        <ChequeTable cheques={[cheque]} moveFor={(c) => ({ allowedTo: t[c.status as ChequeStatus] })} />,
+      )
+      const row = (await screen.findByTestId('cheque-table')).querySelector('tbody tr[data-row-key]') as HTMLElement
+      expect(row).toHaveAttribute('tabindex', '0')
+      act(() => row.focus())
+      await userEvent.keyboard(seq)
+      await screen.findByRole('menu')
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+      expect(row).toHaveFocus()
+    })
+  })
+
+  it('a key on a control inside the row does not open the menu; a row with no moves is not focusable', async () => {
+    const repo = makeFakeRepo('admin')
+    setRepo(repo)
+    const all = await repo.listCheques()
+    const closed = all.find((c) => c.status === 'closed_full_cash')
+    const cheque = all.find((c) => c.status === 'in_office')!
+    as(
+      'admin',
+      <ChequeTable
+        cheques={closed ? [cheque, closed] : [cheque]}
+        onDelete={() => {}}
+        moveFor={(c) => ({ allowedTo: transitionsFor('admin')[c.status as ChequeStatus] })}
+      />,
+    )
+    const rows = (await screen.findByTestId('cheque-table')).querySelectorAll('tbody tr[data-row-key]')
+    const del = within(rows[0] as HTMLElement).getAllByRole('button')[0]
+    act(() => del.focus())
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    if (closed) expect(Array.from(rows).some((r) => r.getAttribute('tabindex') === null)).toBe(true)
+  })
+})
+
+describe('terminal statuses', () => {
+  it('paid, replaced and flagged cheques are terminal, so they never read overdue or BOUNCED', () => {
+    for (const s of ['closed_full_cash', 'replaced', 'party_flagged'] as ChequeStatus[]) expect(isTerminal(s)).toBe(true)
+  })
+  it('bad_debt is NOT terminal: it still has moves (party_flagged, closed_full_cash)', () => {
+    expect(isTerminal('bad_debt')).toBe(false)
+    expect(transitionsFor('admin').bad_debt).toEqual(['party_flagged', 'closed_full_cash'])
   })
 })
