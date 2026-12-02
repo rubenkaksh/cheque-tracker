@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
-import { AppstoreOutlined, FileExcelOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
+import { AppstoreOutlined, FileExcelOutlined, FilterOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { ACCEPT } from './import/readWorkbook'
 import { listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
@@ -8,6 +8,9 @@ import { ALL_STATUSES, isTerminal, labelFor, type ChequeStatus } from '../data/t
 import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
 import ChequeTable from './ChequeTable'
 import ChequeWidget from './ChequeWidget'
+import Popup from './Popup'
+import { toPaisa } from '../lib/money'
+import { confirmDeleteCheque } from './confirmDelete'
 
 // Owner 2026-12-01: 'Critical today' and 'This week' replaced by 'This month', shown as a table.
 // Owner 2026-12-01: 'Follow-ups due' removed; 'Overdue' became 'Bounced' (bounced or part-paid in cash)
@@ -56,6 +59,10 @@ export default function Dashboard({
   const [status, setStatus] = useState<ChequeStatus | undefined>()
   const [bank, setBank] = useState<string | undefined>()
   const [q, setQ] = useState('')
+  // Amount range in rupees as typed; empty = no bound. Filters are edited in a popup and applied together.
+  const [minAmt, setMinAmt] = useState('')
+  const [maxAmt, setMaxAmt] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -87,6 +94,19 @@ export default function Dashboard({
   const bouncedCount = all.filter(isBounced).length
   const banks = Array.from(new Set(all.map((c) => c.bank))).sort()
 
+  const bound = (v: string): bigint | null => {
+    if (v.trim() === '') return null
+    try {
+      return BigInt(toPaisa(v))
+    } catch {
+      return null
+    }
+  }
+  const minP = bound(minAmt)
+  const maxP = bound(maxAmt)
+  const badAmt = (v: string) => v.trim() !== '' && bound(v) === null
+  const activeFilters = [status, bank, minP !== null || maxP !== null ? 'amount' : undefined].filter(Boolean).length
+
   const month = bsMonthRange(today)
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
   const rows: Cheque[] = all
@@ -97,6 +117,8 @@ export default function Dashboard({
       if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
       if (status && c.status !== status) return false
       if (bank && c.bank !== bank) return false
+      if (minP !== null && c.amountPaisa < minP) return false
+      if (maxP !== null && c.amountPaisa > maxP) return false
       if (needle) {
         const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
         if (!hay.includes(needle)) return false
@@ -170,21 +192,12 @@ export default function Dashboard({
             ]}
           />
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <Select
-            allowClear
-            placeholder="Status"
-            value={status}
-            onChange={setStatus}
-            options={ALL_STATUSES.map((s) => ({ value: s, label: labelFor(s) }))}
-          />
-          <Select
-            allowClear
-            placeholder="Bank"
-            value={bank}
-            onChange={setBank}
-            options={banks.map((b) => ({ value: b, label: b }))}
-          />
+        <div className="flex gap-2">
+          <Badge count={activeFilters} offset={[-4, 4]}>
+            <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} data-testid="open-filters">
+              Filters
+            </Button>
+          </Badge>
           <Input.Search
             allowClear
             placeholder="Party or cheque no"
@@ -193,6 +206,69 @@ export default function Dashboard({
           />
         </div>
       </div>
+
+      <Popup title="Filters" open={filtersOpen} onClose={() => setFiltersOpen(false)}>
+        <div className="flex flex-col gap-3" data-testid="filters-popup">
+          <label className="flex flex-col gap-1 text-sm">
+            Status
+            <Select
+              allowClear
+              placeholder="Any status"
+              value={status}
+              onChange={setStatus}
+              options={ALL_STATUSES.map((s) => ({ value: s, label: labelFor(s) }))}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            Bank
+            <Select
+              allowClear
+              placeholder="Any bank"
+              value={bank}
+              onChange={setBank}
+              options={banks.map((b) => ({ value: b, label: b }))}
+            />
+          </label>
+          <div className="flex flex-col gap-1 text-sm">
+            Amount (Rs)
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                inputMode="decimal"
+                placeholder="Min"
+                aria-label="Minimum amount"
+                value={minAmt}
+                status={badAmt(minAmt) ? 'error' : undefined}
+                onChange={(e) => setMinAmt(e.target.value)}
+              />
+              <Input
+                inputMode="decimal"
+                placeholder="Max"
+                aria-label="Maximum amount"
+                value={maxAmt}
+                status={badAmt(maxAmt) ? 'error' : undefined}
+                onChange={(e) => setMaxAmt(e.target.value)}
+              />
+            </div>
+            {(badAmt(minAmt) || badAmt(maxAmt)) && <span className="text-xs text-red">Enter a number like 25,000 or 1500.50</span>}
+            {minP !== null && maxP !== null && minP > maxP && <span className="text-xs text-red">Min is above max: nothing will match</span>}
+          </div>
+          <div className="mt-2 flex justify-between gap-2">
+            <Button
+              onClick={() => {
+                setStatus(undefined)
+                setBank(undefined)
+                setMinAmt('')
+                setMaxAmt('')
+              }}
+            >
+              Clear all
+            </Button>
+            <Button type="primary" onClick={() => setFiltersOpen(false)}>
+              Show {rows.length} cheque{rows.length === 1 ? '' : 's'}
+            </Button>
+          </div>
+        </div>
+      </Popup>
 
       {loadError ? (
         <Alert
@@ -208,7 +284,11 @@ export default function Dashboard({
       ) : loading && all.length === 0 ? (
         <Spin className="!block !my-8" />
       ) : range === 'month' ? (
-        <ChequeTable cheques={rows} showAgent />
+        <ChequeTable
+          cheques={rows}
+          showAgent
+          onDelete={role === 'admin' ? (c) => confirmDeleteCheque(c, () => void load()) : undefined}
+        />
       ) : rows.length === 0 ? (
         <Empty description="No cheques match" />
       ) : (

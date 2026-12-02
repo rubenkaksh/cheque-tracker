@@ -15,6 +15,7 @@ import { useAuth } from '../lib/auth'
 import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
 import ChequeTable from './ChequeTable'
+import { confirmDeleteCheque } from './confirmDelete'
 import ChequeWidget from './ChequeWidget'
 import Popup from './Popup'
 import QuickAddAgent from './QuickAddAgent'
@@ -241,7 +242,7 @@ export default function AgentsPage() {
           ) : (
             <div data-testid="month-all">
               <div className="mb-2 text-xs text-muted">Agents' cheques maturing in {month.label}</div>
-              <ChequeTable cheques={monthRows} showAgent />
+              <ChequeTable cheques={monthRows} showAgent onDelete={(c) => confirmDeleteCheque(c, () => void reload())} />
             </div>
           )}
         </section>

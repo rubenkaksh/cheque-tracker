@@ -160,6 +160,8 @@ export interface ChequeRepo {
   replaceCheque(id: string, version: number, newChequeNo: string, note?: string): Promise<void>
   /** Admin only: update_cheque RPC (optimistic lock). Returns the new version. */
   updateCheque(id: string, version: number, patch: ChequePatch): Promise<number>
+  /** Admin only: delete_cheque RPC (soft delete, optimistic lock). */
+  deleteCheque(id: string, version: number): Promise<void>
   /** Admin only: update_bank RPC. */
   updateBank(id: string, patch: BankPatch): Promise<void>
   /** Admin only: update_party RPC. */
@@ -295,6 +297,11 @@ export const supabaseRepo: ChequeRepo = {
     })
     if (error) fail(error)
     return Number(data)
+  },
+
+  async deleteCheque(id, version) {
+    const { error } = await getSupabase().rpc('delete_cheque', { cheque_id: id, expected_version: version })
+    if (error) fail(error)
   },
 
   async updateBank(id, patch) {
@@ -495,6 +502,7 @@ export const replaceCheque = (id: string, version: number, newChequeNo: string, 
   active.replaceCheque(id, version, newChequeNo, note)
 export const updateCheque = (id: string, version: number, patch: ChequePatch) =>
   active.updateCheque(id, version, patch)
+export const deleteCheque = (id: string, version: number) => active.deleteCheque(id, version)
 export const updateBank = (id: string, patch: BankPatch) => active.updateBank(id, patch)
 export const updateParty = (id: string, patch: PartyPatch) => active.updateParty(id, patch)
 export const createAgent = (i: NewAgent) => active.createAgent(i)
