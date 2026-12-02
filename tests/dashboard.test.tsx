@@ -95,3 +95,24 @@ describe('Dashboard edit lock (T358)', () => {
     expect(screen.getByRole('button', { name: 'New cheque' })).toBeEnabled()
   })
 })
+
+describe('Mobile zoom (T359)', () => {
+  beforeEach(() => setRepo(makeFakeRepo()))
+
+  it('card faces allow pinch zoom', async () => {
+    asAdmin(<Dashboard />)
+    const faces = await screen.findAllByTestId('card-face')
+    expect(faces[0].style.touchAction).toBe('pan-y pinch-zoom')
+  })
+
+  it('a second pointer down cancels the hold: no wheel opens', async () => {
+    asAdmin(<Dashboard />)
+    const face = (await screen.findAllByTestId('card-face'))[0]
+    await userEvent.pointer([
+      { keys: '[TouchA>]', target: face },
+      { keys: '[TouchB>]', target: face },
+    ])
+    await new Promise((r) => setTimeout(r, 600))
+    expect(screen.queryByTestId('status-wheel')).not.toBeInTheDocument()
+  })
+})

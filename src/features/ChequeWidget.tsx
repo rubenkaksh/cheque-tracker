@@ -293,7 +293,17 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
     setWheel({ origin, drag })
   }
 
+  /** Pointers currently down on the card face: a second one is a pinch, never a hold or swipe. */
+  const pointers = useRef(new Set<number>())
+
   function onPointerDown(e: React.PointerEvent) {
+    pointers.current.add(e.pointerId)
+    if (pointers.current.size > 1) {
+      window.clearTimeout(holdTimer.current)
+      if (mode.current === 'swipe') snapTo(0)
+      mode.current = 'idle'
+      return
+    }
     if (e.button !== 0 || wheel || editing || locked) return
     cancelAnim.current()
     mode.current = 'pending'
@@ -336,7 +346,8 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
     setXNow(nx)
   }
 
-  function onPointerUp() {
+  function onPointerUp(e: React.PointerEvent) {
+    pointers.current.delete(e.pointerId)
     window.clearTimeout(holdTimer.current)
     const m = mode.current
     mode.current = 'idle'
@@ -436,7 +447,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, onChanged, lo
         data-testid="card-face"
         data-editing={editing || undefined}
         className={`relative bg-[#fbf8ee] p-3 ${editing ? '' : 'select-none [-webkit-touch-callout:none]'}`}
-        style={{ transform: `translateX(${x}px)`, touchAction: 'pan-y' }}
+        style={{ transform: `translateX(${x}px)`, touchAction: 'pan-y pinch-zoom' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

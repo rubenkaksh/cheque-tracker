@@ -1,2 +1,12 @@
 @import "tailwindcss";
 @import "./theme.css";
+
+/* iOS Safari zooms the page when a focused field is under 16px, and the zoom then sticks.
+   Phones only, so the laptop look is unchanged. */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  .ant-select input {
+    font-size: 16px;
+  }
+}
