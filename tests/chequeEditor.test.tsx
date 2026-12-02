@@ -4,7 +4,8 @@ import dayjs from 'dayjs'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from '../src/features/Dashboard'
-import NewChequePage from '../src/features/cheque/NewChequePage'
+import NewChequePage, { NEW_STATUSES } from '../src/features/cheque/NewChequePage'
+import { labelFor } from '../src/data/transitions'
 import { addDays, setRepo, type ChequeRepo } from '../src/data/chequeRepo'
 import { AuthContext } from '../src/lib/auth'
 import { todayKathmandu } from '../src/lib/bsdate'
@@ -128,12 +129,17 @@ describe('new cheque page', () => {
     expect(await screen.findByText(/more than 6 months before the received date/)).toBeInTheDocument()
   })
 
-  it('admin picks a status; choosing an agent makes it With agent', async () => {
+  it('admin picks a status on the wheel (T364): exactly the create statuses; picking updates the chip', async () => {
     as('admin', <NewChequePage onDone={() => {}} />)
     expect(await screen.findByTestId('status-chip')).toHaveTextContent('In office')
     await userEvent.click(screen.getByTestId('status-chip'))
-    await userEvent.click((await dialog('Status')).getByRole('option', { name: /PDC hold|Hold/i }))
-    await waitFor(() => expect(screen.getByTestId('status-chip')).not.toHaveTextContent('In office'))
+    const wheel = await screen.findByTestId('status-wheel')
+    const items = within(wheel).getAllByRole('menuitem')
+    expect(items).toHaveLength(NEW_STATUSES.length)
+    for (const s of NEW_STATUSES) expect(within(wheel).getByText(labelFor(s))).toBeInTheDocument()
+    await userEvent.click(within(wheel).getByText(labelFor('pdc_hold')))
+    await waitFor(() => expect(screen.getByTestId('status-chip')).toHaveTextContent(labelFor('pdc_hold')))
+    expect(screen.queryByTestId('status-wheel')).not.toBeInTheDocument()
   })
 
   it('agent: own cheque, status With agent, no agent line to change, no bank add', async () => {

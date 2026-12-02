@@ -9,7 +9,8 @@ import { todayKathmandu } from '../../lib/bsdate'
 import { toPaisa } from '../../lib/money'
 import { normaliseChequeNo } from '../../lib/validation'
 import ChequeEditor, { amountText } from './ChequeEditor'
-import { StatusSheet } from './FieldSheet'
+import StatusWheel from '../StatusWheel'
+import { bankColor } from '../../lib/bankColors'
 import { FIELD_LABEL, REQUIRED, draftIssues, isFilled, nextEmpty, type Draft, type FieldId } from './fields'
 
 /** create_cheque accepts only these initial statuses for admins. */
@@ -151,6 +152,25 @@ export default function NewChequePage({
     }
   }
 
+  // The small cheque the user throws at a status: the draft so far.
+  const draftBank = banks.find((b) => b.id === draft.bankId)
+  const draftToken = (
+    <div className="w-44 overflow-hidden rounded-md border border-line bg-[#fbf8ee] shadow-card">
+      <div className="px-2 pt-1.5">
+        <span
+          className="inline-block max-w-full truncate rounded-sm px-1.5 py-0.5 align-top font-display text-[11px] font-extrabold uppercase tracking-[0.1em] text-white"
+          style={{ background: bankColor(draftBank?.name ?? '', draftBank?.color) }}
+        >
+          {draftBank?.name ?? 'Bank'}
+        </span>
+      </div>
+      <div className="px-2 py-1.5">
+        <div className="truncate text-xs font-medium">{draft.party.trim() || 'Party'}</div>
+        <div className="font-mono text-sm font-bold">{amountText(draft.amount) ?? 'Amount'}</div>
+      </div>
+    </div>
+  )
+
   const statusTag = agentMode ? (
     <Tag color={colorFor(status)} className="!m-0">
       {labelFor(status)}
@@ -254,12 +274,13 @@ export default function NewChequePage({
         </section>
       )}
 
-      {!agentMode && (
-        <StatusSheet
-          open={statusOpen}
-          onClose={() => setStatusOpen(false)}
+      {!agentMode && statusOpen && (
+        <StatusWheel
           options={NEW_STATUSES}
-          value={status}
+          origin={null}
+          dragFromStart={false}
+          token={draftToken}
+          onClose={() => setStatusOpen(false)}
           onPick={(s) => {
             setStatusPick(s)
             setStatusOpen(false)
