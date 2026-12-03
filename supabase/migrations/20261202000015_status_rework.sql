@@ -1,7 +1,8 @@
 -- Status rework (owner-approved 2026-12-02): remove stale, pdc_hold and cleared.
 --   cleared      -> closed_full_cash (now means "paid in full", whether by clearing or by cash)
 --   pdc_hold     -> in_office
---   stale        -> in_office
+--   stale        -> bounced (owner decision 2026-12-02: a stale cheque is past the 6-month deposit window, so it is
+--                   a recovery case; it gets a follow-up date today+7 if it has none, as every move to bounced does)
 -- NOT YET APPLIED to hosted; UNVERIFIED locally (Docker was down when written): run `supabase test db`.
 --
 -- Enum handling (lower-risk choice): the three enum labels STAY in public.cheque_status, unused.
@@ -26,7 +27,11 @@ select set_config('app.rpc', 'on', true);
 with moved as (
     update public.cheques c
        set status = (case o.old_status when 'cleared' then 'closed_full_cash'
-                                       else 'in_office' end)::public.cheque_status
+                                       when 'stale' then 'bounced'
+                                       else 'in_office' end)::public.cheque_status,
+           next_action_date = case when o.old_status = 'stale'
+                                   then coalesce(c.next_action_date, public.kathmandu_today() + 7)
+                                   else c.next_action_date end
       from (select id, status as old_status
               from public.cheques
              where status in ('stale', 'pdc_hold', 'cleared')) o
@@ -34,7 +39,8 @@ with moved as (
  returning c.id as cheque_id, o.old_status, c.status as new_status
 )
 insert into public.cheque_events (cheque_id, from_status, to_status, actor_id, note)
-select m.cheque_id, m.old_status, m.new_status, null, 'status rework 2026-12-02'
+select m.cheque_id, m.old_status, m.new_status, null,
+       case when m.old_status = 'stale' then 'status rework 2026-12-02: stale -> bounced' else 'status rework 2026-12-02' end
   from moved m;
 select set_config('app.rpc', 'off', true);
 

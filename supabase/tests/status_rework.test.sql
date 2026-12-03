@@ -2,7 +2,11 @@
 -- UNVERIFIED: written 2026-12-02 without a local database (Docker was down). Run: npx supabase test db
 -- Not covered here: the one-off data migration (it ran before any test can seed old rows, and the CHECK constraint
 -- now blocks them). Check it on the hosted copy after the owner applies it:
---   select count(*) from cheque_events where note = 'status rework 2026-12-02';  -- = number of migrated cheques
+--   select count(*) from cheque_events where note like 'status rework 2026-12-02%';  -- = number of migrated cheques
+--   select count(*) from cheque_events where note = 'status rework 2026-12-02: stale -> bounced';  -- = old stale cheques
+--   select count(*) from cheques c join cheque_events e on e.cheque_id = c.id
+--    where e.note = 'status rework 2026-12-02: stale -> bounced' and c.status = 'bounced' and c.next_action_date is null;  -- must be 0
+-- Mapping (owner 2026-12-02): stale -> bounced (+ follow-up date today+7 if none), pdc_hold -> in_office, cleared -> closed_full_cash.
 
 begin;
 
