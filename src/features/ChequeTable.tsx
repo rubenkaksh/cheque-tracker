@@ -5,6 +5,9 @@ import type { Cheque } from '../data/chequeRepo'
 import { colorFor, isTerminal, labelFor } from '../data/transitions'
 import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
+import { isOverdue } from '../lib/overdue'
+import ChequeWidget from './ChequeWidget'
+import Popup from './Popup'
 import { STATUS_ICONS } from './statusIcons'
 import MoveHost, { moveOptions, type MoveSpec } from './MoveHost'
 
@@ -13,18 +16,20 @@ const HOLD_MS = 500
 const SLOP = 8
 
 /**
- * Plain report of cheques, one row each, sorted by maturity: the month view
- * (dashboard "This month", an agent's month). Cards stay for daily work.
+ * Plain report of cheques, one row each, sorted by maturity: the month and all views
+ * (dashboard and agents). A tap on a row opens that cheque's card (edit, remarks, cash).
  */
 export default function ChequeTable({
   cheques,
   showAgent = true,
+  emptyText = 'No cheques this month',
   onDelete,
   moveFor,
   onChanged,
 }: {
   cheques: Cheque[]
   showAgent?: boolean
+  emptyText?: string
   /** Admin only: when given, each row gets a delete button. */
   onDelete?: (c: Cheque) => void
   /** What this role may do with a cheque: press-and-hold or right-click on a row opens the move menu. */
@@ -34,6 +39,11 @@ export default function ChequeTable({
 }) {
   const [moving, setMoving] = useState<{ c: Cheque; origin: { x: number; y: number } | null; drag: boolean } | null>(null)
   const hold = useRef<{ timer?: number; x: number; y: number }>({ x: 0, y: 0 })
+  /** Id of the row whose card is open. Looked up in `cheques`, so a deleted or filtered-out one closes. */
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = cheques.find((c) => c.id === openId)
+  /** The press that opened the move menu ends in a click: that one must not open the card too. */
+  const held = useRef(false)
   /** The row the keyboard opened the menu from: focus returns to it on close. */
   const returnFocus = useRef<HTMLElement | null>(null)
   const canMove = (c: Cheque) => !!moveFor && moveOptions(moveFor(c)).length > 0
@@ -47,14 +57,25 @@ export default function ChequeTable({
       data-testid="cheque-table"
       onRow={(c) => ({
         tabIndex: canMove(c) ? 0 : undefined,
+        className: moveFor ? 'cursor-pointer' : undefined,
+        onClick: (e) => {
+          // not the delete button, and not clicks bubbling out of a dialog rendered from this row
+          const el = e.target as HTMLElement
+          if (!moveFor || held.current || el.closest('button') || !e.currentTarget.contains(el)) return
+          setOpenId(c.id)
+        },
         'aria-haspopup': canMove(c) ? 'menu' : undefined,
         onPointerDown: (e) => {
           cancelHold()
+          held.current = false
           if (!canMove(c) || e.button !== 0 || e.pointerType === 'mouse') return
           // touch / pen: press and hold; moving more than SLOP is a scroll, not a press
           hold.current = { x: e.clientX, y: e.clientY }
           const at = { x: e.clientX, y: e.clientY }
-          hold.current.timer = window.setTimeout(() => setMoving({ c, origin: at, drag: false }), HOLD_MS)
+          hold.current.timer = window.setTimeout(() => {
+            held.current = true
+            setMoving({ c, origin: at, drag: false })
+          }, HOLD_MS)
         },
         onPointerMove: (e) => {
           if (Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) >= SLOP) cancelHold()
@@ -82,7 +103,7 @@ export default function ChequeTable({
       pagination={false}
       dataSource={rows}
       tableLayout="auto"
-      locale={{ emptyText: <Empty description="No cheques this month" /> }}
+      locale={{ emptyText: <Empty description={emptyText} /> }}
       columns={[
         {
           title: 'Matures',
@@ -164,6 +185,27 @@ export default function ChequeTable({
         ) : null
       }
     />
+    {moveFor && (
+      <Popup
+        title="Cheque"
+        open={!!opened}
+        onClose={() => {
+          // Escape reaches the popup too: while the card's move menu is open it closes only the menu
+          if (!document.querySelector('[data-testid="status-wheel"]')) setOpenId(null)
+        }}
+      >
+        {opened && (
+          <ChequeWidget
+            key={opened.id}
+            cheque={opened}
+            overdue={isOverdue(opened, today)}
+            allowedTo={moveFor(opened).allowedTo}
+            pathTo={moveFor(opened).pathTo}
+            onChanged={() => onChanged?.()}
+          />
+        )}
+      </Popup>
+    )}
     {moving && moveFor && (
       <MoveHost
         cheque={moving.c}

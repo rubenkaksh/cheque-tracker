@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Tag } from 'antd'
-import { CreditCardOutlined, DeleteOutlined, TableOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
+import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, TableOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
 import {
   listAgents,
   listAllowedTransitions,
@@ -25,7 +25,7 @@ import { agentMissing, isWithAgent } from './custody'
 
 export { isWithAgent } from './custody'
 
-type View = 'today' | 'month'
+type View = 'today' | 'month' | 'all'
 const ALL = '__all__'
 
 interface AgentRow extends Agent {
@@ -107,11 +107,10 @@ export default function AgentsPage() {
   const isAll = picked === ALL || (picked === null && active.length > 0)
   const current = isAll ? undefined : active.find((r) => r.id === picked) ?? active[0]
   const inMonth = (c: Cheque) => c.maturityDate >= month.startAd && c.maturityDate <= month.endAd
-  const monthRows = isAll
-    ? cheques.filter((c) => c.agentId && inMonth(c))
-    : current
-      ? cheques.filter((c) => c.agentId === current.id && inMonth(c))
-      : []
+  // Owner 2026-12-03: the table views are This month and All (every date)
+  const tableRows = cheques.filter(
+    (c) => (isAll ? !!c.agentId : !!current && c.agentId === current.id) && (view === 'all' || inMonth(c)),
+  )
 
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
     allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
@@ -245,10 +244,11 @@ export default function AgentsPage() {
               </div>
             )
           ) : (
-            <div data-testid="month-all">
-              <div className="mb-2 text-xs text-muted">Agents' cheques maturing in {month.label}</div>
+            <div data-testid={`${view}-all`}>
+              <div className="mb-2 text-xs text-muted">{view === 'all' ? "All agents' cheques, every date" : `Agents' cheques maturing in ${month.label}`}</div>
               <ChequeTable
-                cheques={monthRows}
+                emptyText={view === 'all' ? 'No cheques yet' : undefined}
+                cheques={tableRows}
                 showAgent
                 onDelete={(c) => confirmDeleteCheque(c, () => void reload())}
                 moveFor={moveSpec}
@@ -308,9 +308,15 @@ export default function AgentsPage() {
               </div>
             )
           ) : (
-            <div data-testid={`month-${current.id}`}>
-              <div className="mb-2 text-xs text-muted">Cheques maturing in {month.label}</div>
-              <ChequeTable cheques={monthRows} showAgent={false} moveFor={moveSpec} onChanged={() => void reload()} />
+            <div data-testid={`${view}-${current.id}`}>
+              <div className="mb-2 text-xs text-muted">{view === 'all' ? 'All cheques, every date' : `Cheques maturing in ${month.label}`}</div>
+              <ChequeTable
+                emptyText={view === 'all' ? 'No cheques yet' : undefined}
+                cheques={tableRows}
+                showAgent={false}
+                moveFor={moveSpec}
+                onChanged={() => void reload()}
+              />
             </div>
           )}
         </section>
@@ -354,6 +360,7 @@ function ViewSwitch({ value, onChange }: { value: View; onChange: (v: View) => v
       options={[
         { value: 'today', icon: <CreditCardOutlined />, label: 'Today' },
         { value: 'month', icon: <TableOutlined />, label: 'This month' },
+        { value: 'all', icon: <ProfileOutlined />, label: 'All' },
       ]}
     />
   )

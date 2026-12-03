@@ -19,6 +19,7 @@ import {
 } from '../src/data/transitions'
 import { AuthContext } from '../src/lib/auth'
 import { makeFakeRepo } from './fakeRepo'
+import { openCard } from './openCard'
 
 const REMOVED = ['stale', 'pdc_hold', 'cleared']
 
@@ -157,8 +158,7 @@ describe('long-press / right-click move menu on a cheque card', () => {
     await screen.findByTestId('today')
     await userEvent.click(await screen.findByText('All'))
     await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), party)
-    await waitFor(() => expect(screen.getAllByTestId('cheque-widget')).toHaveLength(1))
-    return screen.getByTestId('cheque-widget')
+    return openCard(party)
   }
   const labels = () => screen.getAllByRole('menuitem').map((i) => i.getAttribute('aria-label'))
 
@@ -323,9 +323,7 @@ describe('keyboard access to the move menu', () => {
       as('admin', <Dashboard />)
       await screen.findByTestId('today')
       await userEvent.click(await screen.findByText('All'))
-      await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Test Traders')
-      await waitFor(() => expect(screen.getAllByTestId('cheque-widget')).toHaveLength(1))
-      const face = within(screen.getByTestId('cheque-widget')).getByTestId('card-face')
+      const face = within(await openCard('Test Traders')).getByTestId('card-face')
       act(() => face.focus())
       await userEvent.keyboard(seq)
       await screen.findByRole('menu')

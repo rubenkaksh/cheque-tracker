@@ -22,7 +22,7 @@ describe('admin soft delete (owner 2026-12-02)', () => {
   it('card view: admin sees Delete in the tray, confirms, the card goes', async () => {
     as('admin', <Dashboard />)
     await screen.findAllByTestId('cheque-widget')
-    await userEvent.click(screen.getByText('All'))
+    await userEvent.click(screen.getAllByText('Bounced').find((e) => e.closest('.ant-segmented'))!)
     const before = screen.getAllByTestId('cheque-widget').length
     await userEvent.click(within(screen.getAllByTestId('cheque-widget')[0]).getByText('Delete'))
     const dlg = await screen.findByRole('dialog')

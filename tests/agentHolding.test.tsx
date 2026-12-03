@@ -9,6 +9,7 @@ import { custodyOf } from '../src/features/custody'
 import { setRepo, type Cheque, type ChequeRepo } from '../src/data/chequeRepo'
 import { AuthContext } from '../src/lib/auth'
 import { makeFakeRepo } from './fakeRepo'
+import { openCard } from './openCard'
 
 // Owner 2026-12-01: "which cheque held by which agent i am not able to see".
 // Hosted had a with_agent cheque with agent_id null: transition_cheque moves to with_agent without an agent.
@@ -46,7 +47,7 @@ describe('agent holding in the UI', () => {
     asAdmin(<Dashboard />)
     await screen.findAllByTestId('cheque-widget')
     await userEvent.click(screen.getByText('All'))
-    const card = screen.getAllByTestId('cheque-widget').find((c) => within(c).queryByText('Test Mart'))!
+    const card = await openCard('Test Mart')
     expect(within(card).getByTestId('custody')).toHaveTextContent('With Test Agent A')
   })
 
