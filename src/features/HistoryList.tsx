@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DeleteOutlined, DollarOutlined, EditOutlined, InboxOutlined, MessageOutlined } from '@ant-design/icons'
 import { Empty, Spin, Tag } from 'antd'
 import { listEvents, type ChequeEvent } from '../data/chequeRepo'
 import { colorFor, labelFor, type HistoryStatus } from '../data/transitions'
@@ -28,19 +29,33 @@ function StatusTag({ s }: { s: HistoryStatus }) {
 function Headline({ e }: { e: ChequeEvent }) {
   switch (e.kind) {
     case 'remark':
-      return <span className="font-medium">Remark</span>
+      return (
+        <span className="font-medium">
+          <MessageOutlined aria-hidden className="mr-1.5" />
+          Remark
+        </span>
+      )
     case 'edited':
       return (
         <span className="font-medium">
+          <EditOutlined aria-hidden className="mr-1.5" />
           Edited{e.fields && e.fields.length > 0 && <span className="font-normal text-muted"> ({e.fields.map((f) => FIELD_NAMES[f] ?? f).join(', ')})</span>}
         </span>
       )
     case 'deleted':
-      return <span className="font-medium text-red-700">Deleted</span>
+      return (
+        <span className="font-medium text-red-700">
+          <DeleteOutlined aria-hidden className="mr-1.5" />
+          Deleted
+        </span>
+      )
     case 'receipt':
       return (
         <span className="flex flex-wrap items-center gap-1">
-          <span className="font-medium">Cash received</span>
+          <span className="font-medium">
+            <DollarOutlined aria-hidden className="mr-1.5" />
+            Cash received
+          </span>
           <StatusTag s={e.to} />
         </span>
       )
@@ -54,7 +69,10 @@ function Headline({ e }: { e: ChequeEvent }) {
               <span className="sr-only">to</span>
             </>
           ) : (
-            <span className="font-medium">Received as</span>
+            <span className="font-medium">
+              <InboxOutlined aria-hidden className="mr-1.5" />
+              Received as
+            </span>
           )}
           <StatusTag s={e.to} />
         </span>

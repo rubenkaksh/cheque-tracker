@@ -6,11 +6,11 @@ import { animateSpring, SPRINGS, THROW, VelocityTracker } from '../lib/spring'
 import { STATUS_ICONS } from './statusIcons'
 
 interface Props {
-  /** Statuses on the ring, in cyclic order (first sits at 12 o'clock). */
+  /** Statuses to offer, in order: the first ones sit above the cheque. */
   options: ChequeStatus[]
-  /** Small second line per status, e.g. "via Deposited" for a multi-hop move. */
-  hints?: Partial<Record<ChequeStatus, string>>
-  /** Where the press happened (viewport px); null centres the wheel. */
+  /** The statuses a multi-hop move passes through, shown under the target as "via" with their icons. */
+  via?: Partial<Record<ChequeStatus, ChequeStatus[]>>
+  /** Where the press happened (viewport px); null centres the menu. */
   origin: { x: number; y: number } | null
   /** True when the finger that long-pressed is still down and keeps dragging. */
   dragFromStart: boolean
@@ -20,24 +20,30 @@ interface Props {
   onClose: () => void
 }
 
-const MAX_RADIUS = 122
-const MARGIN = 64
+const GAP = 12
+/** Widest chip; on a phone the two columns share the screen instead. */
+const CHIP_W = 236
+/** Screen margin around the menu, and the strip kept free for the hint line below it. */
+const EDGE = 12
+const FOOT = 72
+/** A drag shorter than this aims at nothing. */
+const MIN_DRAG = 28
 /** A short flick has to travel this far before its speed counts as a throw. */
 const MIN_FLING_DIST = 48
-/** Widest miss (radians) still counted as aimed at a status. */
-const MAX_CONE = (35 * Math.PI) / 180
+/** A slow drop counts when the cheque is let go this close to a status. */
+const DROP_SLACK = 24
+/** How far a flick is followed along its direction. */
+const FLICK_REACH = 420
 
 type Pt = { x: number; y: number }
 
 /**
- * Radial status switcher (weapon-wheel style). Drag the cheque token and
- * throw it toward a status: past 110 px or faster than 700 px/s it flies to
- * the nearest status in that direction; otherwise it springs back home.
- * A throw that misses every status by more than the aim cone springs back.
- * Final statuses (closed, replaced, ...) ask for a confirm tap first.
- * Tapping a status also picks it.
+ * Status switcher around the cheque: statuses sit in spaced rows above and below it (two columns; four on
+ * a short wide screen), so no two ever overlap on phone or desktop. Drag the cheque onto a status, or flick
+ * it toward one; a miss springs back home. Final statuses (closed, replaced, ...) ask for a confirm tap
+ * first. Tapping a status also picks it.
  */
-export default function StatusWheel({ options, hints, origin, dragFromStart, token, onPick, onClose }: Props) {
+export default function StatusWheel({ options, via, origin, dragFromStart, token, onPick, onClose }: Props) {
   const [offset, setOffset] = useState<Pt>({ x: 0, y: 0 })
   const [aim, setAim] = useState<number | null>(null)
   const [shown, setShown] = useState(false)
@@ -49,7 +55,11 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
   const cancelAnim = useRef<() => void>(() => {})
   const busy = useRef(false)
   const pointerId = useRef<number | null>(null)
-  const firstChip = useRef<HTMLButtonElement | null>(null)
+  const chips = useRef<(HTMLButtonElement | null)[]>([])
+  const block = useRef<HTMLDivElement | null>(null)
+  const slot = useRef<HTMLDivElement | null>(null)
+  /** Top-left of the menu once measured; null until then (it renders centred). */
+  const [place, setPlace] = useState<Pt | null>(null)
   const [confirm, setConfirm] = useState<number | null>(null)
   // latest props for window listeners attached once
   const optionsRef = useRef(options)
@@ -61,29 +71,41 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
 
   const vw = typeof window === 'undefined' ? 400 : window.innerWidth
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight
-  const RADIUS = Math.max(84, Math.min(MAX_RADIUS, vw / 2 - 80))
-  const reach = RADIUS + MARGIN
-  const c: Pt = {
-    x: clamp(origin?.x ?? vw / 2, Math.min(reach, vw / 2), Math.max(vw - reach, vw / 2)),
-    y: clamp(origin?.y ?? vh / 2, Math.min(reach, vh / 2), Math.max(vh - reach, vh / 2)),
-  }
   const n = options.length
-  const angleOf = (i: number) => -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, n)
-  const chipPos = (i: number): Pt => ({ x: Math.cos(angleOf(i)) * RADIUS, y: Math.sin(angleOf(i)) * RADIUS })
+  const cols = vh < 540 && vw >= 640 ? 4 : 2
+  const topCount = n <= 2 ? Math.min(n, 1) : Math.min(n, Math.max(cols, cols * Math.round(n / (2 * cols))))
+  const width = Math.min(vw - 2 * EDGE, cols * CHIP_W + (cols - 1) * GAP)
 
-  function nearest(dir: Pt): number | null {
-    if (n === 0 || Math.hypot(dir.x, dir.y) < 1) return null
-    const a = Math.atan2(dir.y, dir.x)
-    let best = 0
-    let bestD = Infinity
-    for (let i = 0; i < n; i++) {
-      const d = Math.abs(Math.atan2(Math.sin(a - angleOf(i)), Math.cos(a - angleOf(i))))
-      if (d < bestD) {
-        bestD = d
-        best = i
-      }
+  /** Chip boxes relative to the resting cheque's centre. */
+  function boxes() {
+    const home = slot.current!.getBoundingClientRect()
+    const hx = home.left + home.width / 2
+    const hy = home.top + home.height / 2
+    return optionsRef.current.map((_, i) => {
+      const r = chips.current[i]!.getBoundingClientRect()
+      return { l: r.left - hx, r: r.right - hx, t: r.top - hy, b: r.bottom - hy }
+    })
+  }
+
+  /** The status within `slack` px of the point, or null (also when two are equally near). */
+  function chipAt(pt: Pt, slack: number): number | null {
+    const near = boxes()
+      .map((b, i) => ({ i, d: Math.hypot(Math.max(b.l - pt.x, 0, pt.x - b.r), Math.max(b.t - pt.y, 0, pt.y - b.b)) }))
+      .sort((a, b) => a.d - b.d)
+    if (!near.length || near[0].d > slack) return null
+    if (near[1] && near[0].d > 0 && near[1].d - near[0].d < 4) return null
+    return near[0].i
+  }
+
+  /** First status a flick from `from` runs into, following its direction. */
+  function flickedAt(from: Pt, v: Pt): number | null {
+    const speed = Math.hypot(v.x, v.y)
+    if (speed < 1) return null
+    for (let d = 0; d <= FLICK_REACH; d += 8) {
+      const i = chipAt({ x: from.x + (v.x / speed) * d, y: from.y + (v.y / speed) * d }, 4)
+      if (i !== null) return i
     }
-    return best
+    return null
   }
 
   function setOff(p: Pt) {
@@ -91,10 +113,25 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
     setOffset(p)
   }
 
+  // centre the resting cheque on the press point, kept fully on screen
+  useLayoutEffect(() => {
+    const el = block.current
+    const home = slot.current
+    if (!el || !home) return
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    const cx = origin?.x ?? vw / 2
+    const cy = origin?.y ?? (vh - FOOT) / 2
+    setPlace({
+      x: clamp(cx - w / 2, EDGE, Math.max(EDGE, vw - w - EDGE)),
+      y: clamp(cy - (home.offsetTop + home.offsetHeight / 2), EDGE, Math.max(EDGE, vh - h - FOOT)),
+    })
+  }, [origin?.x, origin?.y, vw, vh, n])
+
   useLayoutEffect(() => {
     const opener = document.activeElement as HTMLElement | null
     const id = requestAnimationFrame(() => setShown(true))
-    firstChip.current?.focus({ preventScroll: true })
+    chips.current[0]?.focus({ preventScroll: true })
     return () => {
       cancelAnimationFrame(id)
       busy.current = false
@@ -121,7 +158,8 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
   function flyTo(i: number, speed: number) {
     busy.current = true
     const from = offsetRef.current
-    const to = chipPos(i)
+    const b = boxes()[i]
+    const to = { x: (b.l + b.r) / 2, y: (b.t + b.b) / 2 }
     const span = Math.max(1, Math.hypot(to.x - from.x, to.y - from.y))
     setAim(i)
     cancelAnim.current = animateSpring(
@@ -140,15 +178,6 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
     cancelAnim.current = animateSpring(SPRINGS.bouncy, vt, (t) =>
       setOff({ x: from.x * (1 - t), y: from.y * (1 - t) }),
     )
-  }
-
-  /** Index of the status the direction points at, or null outside the aim cone. */
-  function aimed(dir: Pt): number | null {
-    const i = nearest(dir)
-    if (i === null) return null
-    const a = Math.atan2(dir.y, dir.x)
-    const miss = Math.abs(Math.atan2(Math.sin(a - angleOf(i)), Math.cos(a - angleOf(i))))
-    return miss <= Math.min((Math.PI / Math.max(1, n)) * 0.6, MAX_CONE) ? i : null
   }
 
   useLayoutEffect(() => {
@@ -173,7 +202,7 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
       }
       tracker.current.add(e.clientX, e.clientY)
       setOff(p)
-      setAim(Math.hypot(p.x, p.y) > 28 ? aimed(p) : null)
+      setAim(Math.hypot(p.x, p.y) > MIN_DRAG ? chipAt(p, DROP_SLACK) : null)
     }
     function up(e: PointerEvent) {
       if (!dragging.current || busy.current) return
@@ -189,9 +218,8 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
       // velocity counts only when it points the way the card is already going
       const along = dist < 1 ? speed : (vx * p.x + vy * p.y) / dist
       const flung = along > THROW.flingSpeed && dist >= MIN_FLING_DIST
-      // small phones shrink the ring, so the exit line shrinks with it
-      if (n > 0 && (dist > Math.min(THROW.exitDistance, RADIUS * 0.7) || flung)) {
-        const i = aimed(p)
+      if (n > 0 && dist > MIN_DRAG) {
+        const i = flung ? flickedAt(p, { x: vx, y: vy }) : chipAt(p, DROP_SLACK)
         if (i !== null) return flyTo(i, speed)
       }
       springHome({ x: vx, y: vy })
@@ -222,6 +250,52 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n])
 
+  const chip = (s: ChequeStatus, i: number) => {
+    const on = aim === i
+    return (
+      <button
+        key={s}
+        type="button"
+        role="menuitem"
+        aria-label={via?.[s]?.length ? `${labelFor(s)}, via ${via[s].map(labelFor).join(' → ')}` : labelFor(s)}
+        ref={(el) => {
+          chips.current[i] = el
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => !busy.current && choose(i)}
+        className={`pointer-events-auto relative z-10 flex rounded-2xl transition-transform duration-150 ${on ? 'scale-105' : ''}`}
+        style={{ width: (width - (cols - 1) * GAP) / cols }}
+      >
+        <Tag
+          color={colorFor(s)}
+          className={`!m-0 !flex !min-h-14 !w-full !flex-col !items-center !justify-center !whitespace-normal !rounded-2xl !px-2 !py-2 !text-center shadow-card ${on ? '!ring-4 !ring-white' : ''}`}
+        >
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight">
+            {STATUS_ICONS[s]}
+            {labelFor(s)}
+          </span>
+          {!!via?.[s]?.length && (
+            <span className="mt-1 flex flex-wrap items-center justify-center gap-x-1 text-[11px] font-normal leading-snug opacity-80">
+              via
+              {via[s].map((step, k) => (
+                <span key={step} className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                  {k > 0 && <span className="mr-0.5">→</span>}
+                  {STATUS_ICONS[step]}
+                  {labelFor(step)}
+                </span>
+              ))}
+            </span>
+          )}
+        </Tag>
+      </button>
+    )
+  }
+  const group = (from: number, to: number) => (
+    <div className="flex flex-wrap items-stretch justify-center" style={{ gap: GAP }}>
+      {options.slice(from, to).map((s, k) => chip(s, from + k))}
+    </div>
+  )
+
   return createPortal(
     <div
       data-testid="status-wheel"
@@ -236,72 +310,40 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
         style={{ opacity: shown ? 1 : 0 }}
       />
       <div
-        aria-hidden
-        className="pointer-events-none absolute rounded-full border border-white/25 transition-all duration-200"
+        ref={block}
+        role="menu"
+        aria-label="Move status to"
+        className="pointer-events-none absolute flex flex-col items-center gap-6 transition-[opacity,scale] duration-200 ease-out"
         style={{
-          left: c.x - RADIUS,
-          top: c.y - RADIUS,
-          width: RADIUS * 2,
-          height: RADIUS * 2,
-          transform: `scale(${shown ? 1 : 0.4})`,
+          width,
+          left: place ? place.x : (vw - width) / 2,
+          top: place ? place.y : EDGE,
           opacity: shown ? 1 : 0,
-        }}
-      />
-      <div role="menu" aria-label="Move status to">
-        {options.map((s, i) => {
-          const p = chipPos(i)
-          const on = aim === i
-          return (
-            <button
-              key={s}
-              type="button"
-              role="menuitem"
-              aria-label={hints?.[s] ? `${labelFor(s)}, ${hints[s]}` : labelFor(s)}
-              ref={i === 0 ? firstChip : undefined}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => !busy.current && choose(i)}
-              className="absolute z-10 rounded-full transition-[transform,opacity] duration-200 ease-out"
-              style={{
-                left: c.x + (shown ? p.x : 0),
-                top: c.y + (shown ? p.y : 0),
-                opacity: shown ? 1 : 0,
-                transform: `translate(-50%, -50%) scale(${on ? 1.18 : 1})`,
-              }}
-            >
-              <Tag
-                color={colorFor(s)}
-                icon={STATUS_ICONS[s]}
-                className={`!m-0 !rounded-full !px-3 !py-1 !text-[13px] !font-semibold shadow-card ${on ? '!ring-2 !ring-white' : ''}`}
-              >
-                {labelFor(s)}
-                {hints?.[s] && <span className="ml-1 text-[10px] font-normal opacity-80">{hints[s]}</span>}
-              </Tag>
-            </button>
-          )
-        })}
-      </div>
-      <div
-        data-testid="wheel-token"
-        className="absolute cursor-grab touch-none active:cursor-grabbing"
-        style={{
-          left: c.x + offset.x,
-          top: c.y + offset.y,
-          transform: `translate(-50%, -50%) rotate(${clamp(offset.x / 14, -12, 12)}deg) scale(${shown ? 1 : 0.85})`,
-          transition: 'scale 150ms',
-        }}
-        onPointerDown={(e) => {
-          if (busy.current) return
-          e.stopPropagation()
-          cancelAnim.current()
-          dragging.current = true
-          pointerId.current = e.pointerId
-          start.current = { x: e.clientX, y: e.clientY }
-          startOffset.current = offsetRef.current
-          tracker.current.reset()
-          tracker.current.add(e.clientX, e.clientY)
+          scale: shown ? '1' : '0.92',
         }}
       >
-        {token}
+        {group(0, topCount)}
+        <div ref={slot}>
+          <div
+            data-testid="wheel-token"
+            className="pointer-events-auto relative cursor-grab touch-none active:cursor-grabbing"
+            style={{ transform: `translate(${offset.x}px, ${offset.y}px) rotate(${clamp(offset.x / 14, -12, 12)}deg)` }}
+            onPointerDown={(e) => {
+              if (busy.current) return
+              e.stopPropagation()
+              cancelAnim.current()
+              dragging.current = true
+              pointerId.current = e.pointerId
+              start.current = { x: e.clientX, y: e.clientY }
+              startOffset.current = offsetRef.current
+              tracker.current.reset()
+              tracker.current.add(e.clientX, e.clientY)
+            }}
+          >
+            {token}
+          </div>
+        </div>
+        {group(topCount, n)}
       </div>
       {confirm !== null ? (
         <div
@@ -329,8 +371,10 @@ export default function StatusWheel({ options, hints, origin, dragFromStart, tok
           </span>
         </div>
       ) : (
-        <div className="pointer-events-none absolute inset-x-0 bottom-8 text-center text-sm font-medium text-white/85">
-          Throw the cheque toward a status · tap outside to cancel
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-3">
+          <span className="rounded-2xl bg-black/70 px-4 py-2 text-center text-sm font-medium text-white">
+            Drag or flick the cheque to a status · tap outside to cancel
+          </span>
         </div>
       )}
     </div>,
