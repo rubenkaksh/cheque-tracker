@@ -7,6 +7,7 @@ import { setRepo, type ChequeRepo } from '../src/data/chequeRepo'
 import { ALLOWED_ROWS, isMatured } from '../src/data/transitions'
 import { AuthContext } from '../src/lib/auth'
 import { makeFakeRepo } from './fakeRepo'
+import { openCard } from './openCard'
 
 function as(role: 'admin' | 'agent', ui: ReactElement) {
   return render(
@@ -19,10 +20,7 @@ function as(role: 'admin' | 'agent', ui: ReactElement) {
 async function cardFor(party: string) {
   await screen.findAllByTestId('cheque-widget')
   await userEvent.click(screen.getByText('All'))
-  const cards = screen.getAllByTestId('cheque-widget')
-  const card = cards.find((c) => within(c).queryByText(party))
-  if (!card) throw new Error(`no card for ${party}`)
-  return card
+  return openCard(party)
 }
 
 describe('flow-diagram UI (migration 0010)', () => {
@@ -46,8 +44,10 @@ describe('flow-diagram UI (migration 0010)', () => {
   })
 
   it('shows the Matured tag on a matured cheque and not on a future one', async () => {
-    as('admin', <Dashboard />)
+    const r = as('admin', <Dashboard />)
     expect(within(await cardFor('Test Traders Pvt')).getByTestId('matured-tag')).toBeInTheDocument()
+    r.unmount()
+    as('admin', <Dashboard />)
     expect(within(await cardFor('Test Stores')).queryByTestId('matured-tag')).not.toBeInTheDocument()
   })
 
@@ -62,7 +62,7 @@ describe('flow-diagram UI (migration 0010)', () => {
     await waitFor(() =>
       expect(within(screen.getByTestId('remarks-list')).getByText('Party promised cash on Friday')).toBeInTheDocument(),
     )
-    await waitFor(async () => expect(within(await cardFor('Test Hardware')).getByTestId('follow-up')).toBeInTheDocument())
+    await waitFor(() => expect(within(card).getByTestId('follow-up')).toBeInTheDocument())
   })
 
   it('bounced cheque with no agent reads as on hold; admin can hand it to an agent, agent cannot', async () => {
@@ -77,18 +77,18 @@ describe('flow-diagram UI (migration 0010)', () => {
     expect(within(agentCard).getByRole('button', { name: 'Remarks' })).toBeInTheDocument()
   })
 
-  it('Bounced tab lists only bounced cheques; overdue ones keep their status; no Follow-ups tab (owner 2026-12-01, no auto status 2026-12-03)', async () => {
+  it('Bounced tab lists bounced and overdue cheques; overdue ones keep their status (owner 2026-12-03)', async () => {
     as('admin', <Dashboard />)
     await screen.findAllByTestId('cheque-widget')
     expect(screen.queryByText(/Follow-ups due/)).toBeNull()
-    expect(screen.queryByText('Overdue')).toBeNull()
     await userEvent.click(screen.getAllByText('Bounced').find((e) => e.closest('.ant-segmented'))!)
     const cards = screen.getAllByTestId('cheque-widget')
-    // Only Test Hardware has status bounced; Test Mart (with agent, late) and Test Enterprises (deposited, late) do not move by themselves.
-    expect(cards).toHaveLength(1)
-    expect(within(cards[0]).getByText('Test Hardware')).toBeInTheDocument()
-    expect(within(cards[0]).getByText('BOUNCED')).toBeInTheDocument()
-    expect(screen.queryByText('Test Mart')).toBeNull()
-    expect(screen.queryByText('Test Enterprises')).toBeNull()
+    const card = (party: string) => cards.find((c) => within(c).queryByText(party))
+    expect(within(card('Test Hardware')!).getByText('BOUNCED')).toBeInTheDocument()
+    // late and still with the agent: listed, status untouched
+    expect(within(card('Test Mart')!).getByText('With agent')).toBeInTheDocument()
+    expect(within(card('Test Mart')!).queryByText('BOUNCED')).toBeNull()
+    // late but at the bank: not listed
+    expect(card('Test Enterprises')).toBeUndefined()
   })
 })

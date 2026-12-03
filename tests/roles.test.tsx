@@ -7,6 +7,7 @@ import { setRepo, type ChequeRepo } from '../src/data/chequeRepo'
 import { AuthContext } from '../src/lib/auth'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { makeFakeRepo } from './fakeRepo'
+import { openCard } from './openCard'
 
 const h = vi.hoisted(() => ({ role: 'agent' as 'admin' | 'agent' }))
 
@@ -45,8 +46,7 @@ async function cardFor(text: string) {
   await userEvent.click(await screen.findByText('All'))
   await userEvent.clear(screen.getByPlaceholderText('Party or cheque no'))
   await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), text)
-  await waitFor(() => expect(screen.getAllByTestId('cheque-widget')).toHaveLength(1))
-  return screen.getByTestId('cheque-widget')
+  return openCard(text)
 }
 
 describe('role-aware dashboard actions', () => {

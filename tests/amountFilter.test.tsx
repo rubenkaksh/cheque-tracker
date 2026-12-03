@@ -17,7 +17,8 @@ describe('dashboard filters popup with amount range (owner 2026-12-02)', () => {
     )
     await screen.findAllByTestId('cheque-widget')
     await userEvent.click(screen.getByText('All'))
-    const all = screen.getAllByTestId('cheque-widget').length
+    const table = await screen.findByTestId('cheque-table')
+    const all = Number(/(\d+) cheques?Total/.exec(table.textContent!)![1])
     await userEvent.click(screen.getByTestId('open-filters'))
     const pop = await screen.findByTestId('filters-popup')
     await userEvent.type(within(pop).getByLabelText('Minimum amount'), '99999999')

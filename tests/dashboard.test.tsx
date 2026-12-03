@@ -53,7 +53,7 @@ describe('Dashboard edit lock (T358)', () => {
   async function twoCardsOneInEdit() {
     asAdmin(<Dashboard />)
     await screen.findAllByTestId('cheque-widget')
-    await userEvent.click(screen.getByText('All'))
+    await userEvent.click(screen.getAllByText('Bounced').find((e) => e.closest('.ant-segmented'))!)
     await waitFor(() => expect(screen.getAllByTestId('cheque-widget').length).toBeGreaterThan(1))
     const [a, b] = screen.getAllByTestId('cheque-widget')
     await userEvent.click(within(a).getByRole('button', { name: 'Edit' }))
