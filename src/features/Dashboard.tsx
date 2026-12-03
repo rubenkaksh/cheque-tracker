@@ -17,8 +17,8 @@ import { confirmDeleteCheque } from './confirmDelete'
 
 // Owner 2026-12-01: 'Critical today' and 'This week' replaced by 'This month', shown as a table.
 // Owner 2026-12-01: 'Follow-ups due' removed; 'Overdue' became 'Bounced'.
-// Owner 2026-12-02: overdue cheques ARE bounced cheques, so the Bounced tab and count hold both the bounced or
-// part-paid ones and every open cheque past its maturity date.
+// Owner 2026-12-03: statuses change only when a user moves them, never automatically. An overdue cheque keeps its
+// status (red stripe only); the Bounced tab and count hold only bounced or part-paid cheques. Automation comes later.
 type Range = 'today' | 'bounced' | 'month' | 'all'
 const isBounced = (c: Cheque) => c.status === 'bounced' || c.status === 'partial_cash'
 type Layout = 'list' | 'grid'
@@ -100,8 +100,9 @@ export default function Dashboard({
   const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
   const open = all.filter((c) => !isTerminal(c.status))
-  const dueToday = open.filter((c) => c.maturityDate === today).length
-  const bouncedCount = all.filter((c) => isBounced(c) || isOverdue(c, today)).length
+  // Owner 2026-12-03: "Today" = total cheques maturing today, any status (was open ones only, "Due today").
+  const todayCount = all.filter((c) => c.maturityDate === today).length
+  const bouncedCount = all.filter(isBounced).length
   const banks = Array.from(new Set(all.map((c) => c.bank))).sort()
 
   const bound = (v: string): bigint | null => {
@@ -121,9 +122,8 @@ export default function Dashboard({
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
   const rows: Cheque[] = all
     .filter((c) => {
-      const o = !isTerminal(c.status)
-      if (range === 'today' && !(o && c.maturityDate === today)) return false
-      if (range === 'bounced' && !(isBounced(c) || isOverdue(c, today))) return false
+      if (range === 'today' && c.maturityDate !== today) return false
+      if (range === 'bounced' && !isBounced(c)) return false
       if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
       if (status && c.status !== status) return false
       if (bank && c.bank !== bank) return false
@@ -185,7 +185,7 @@ export default function Dashboard({
       </div>
 
       <div className="mb-4 grid grid-cols-3 gap-3">
-        <Statistic title="Due today" value={dueToday} />
+        <Statistic title="Today" value={todayCount} />
         <Statistic title="Bounced" value={bouncedCount} styles={{ content: { color: '#c65a4c' } }} />
         <Statistic title="Total open" value={open.length} />
       </div>
@@ -197,7 +197,7 @@ export default function Dashboard({
             value={range}
             onChange={setRange}
             options={[
-              { label: 'Due today', value: 'today' },
+              { label: 'Today', value: 'today' },
               { label: 'Bounced', value: 'bounced' },
               { label: `This month (${month.label})`, value: 'month' },
               { label: 'All', value: 'all' },
