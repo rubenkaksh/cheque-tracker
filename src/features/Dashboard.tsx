@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
-import { AppstoreOutlined, FileExcelOutlined, FilterOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { ACCEPT } from './import/readWorkbook'
 import { listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
@@ -185,9 +185,9 @@ export default function Dashboard({
       </div>
 
       <div className="mb-4 grid grid-cols-3 gap-3">
-        <Statistic title="Today" value={todayCount} />
-        <Statistic title="Bounced" value={bouncedCount} styles={{ content: { color: '#c65a4c' } }} />
-        <Statistic title="Total open" value={open.length} />
+        <Statistic title="Today" prefix={<CalendarOutlined aria-hidden />} value={todayCount} />
+        <Statistic title="Bounced" prefix={STATUS_ICONS.bounced} value={bouncedCount} styles={{ content: { color: '#c65a4c' } }} />
+        <Statistic title="Total open" prefix={<ProfileOutlined aria-hidden />} value={open.length} />
       </div>
 
       <div className="mb-4 flex flex-col gap-3">
@@ -196,12 +196,25 @@ export default function Dashboard({
             disabled={editLocked}
             value={range}
             onChange={setRange}
+            // Phones: four equal tabs, icon above label, so none scrolls out of view.
+            className="w-full sm:w-auto [&_.ant-segmented-item]:flex-1 sm:[&_.ant-segmented-item]:flex-none [&_.ant-segmented-item-label]:!px-1 sm:[&_.ant-segmented-item-label]:!px-3"
             options={[
-              { label: 'Today', value: 'today' },
-              { label: 'Bounced', value: 'bounced' },
-              { label: `This month (${month.label})`, value: 'month' },
-              { label: 'All', value: 'all' },
-            ]}
+              { value: 'today' as const, icon: <CalendarOutlined />, text: 'Today' },
+              { value: 'bounced' as const, icon: STATUS_ICONS.bounced, text: 'Bounced' },
+              { value: 'month' as const, icon: <ScheduleOutlined />, text: 'This month', extra: ` (${month.label})` },
+              { value: 'all' as const, icon: <ProfileOutlined />, text: 'All' },
+            ].map((o) => ({
+              value: o.value,
+              label: (
+                <span className="flex flex-col items-center py-1 text-xs leading-4 sm:flex-row sm:gap-1.5 sm:py-0 sm:text-sm sm:leading-7">
+                  {o.icon}
+                  <span>
+                    {o.text}
+                    {o.extra && <span className="hidden sm:inline">{o.extra}</span>}
+                  </span>
+                </span>
+              ),
+            }))}
           />
         </div>
         <div className="flex gap-2">

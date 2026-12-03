@@ -98,8 +98,8 @@ export default function MoveHost({ cheque, spec, origin, drag, token, onFinished
     void exec(to)
   }
 
-  const hints: Partial<Record<ChequeStatus, string>> = {}
-  for (const o of options) if (o.via?.length) hints[o.status] = `via ${o.via.map(labelFor).join(' → ')}`
+  const via: Partial<Record<ChequeStatus, ChequeStatus[]>> = {}
+  for (const o of options) if (o.via?.length) via[o.status] = o.via
 
   const detailsTo = step.kind === 'details' ? step.to : null
   return (
@@ -107,7 +107,7 @@ export default function MoveHost({ cheque, spec, origin, drag, token, onFinished
       {step.kind === 'wheel' && (
         <StatusWheel
           options={options.map((o) => o.status)}
-          hints={hints}
+          via={via}
           origin={origin}
           dragFromStart={drag}
           token={token}
