@@ -458,9 +458,9 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
           <div data-testid="overdue-stripe" className="absolute inset-y-0 left-0 z-10 w-1.5 bg-red" aria-hidden />
         )}
         {(() => {
-          const flags = (overdue || recovery || matured) && (
+          const flags = (recovery || matured) && (
             <div className="mt-0.5 flex flex-wrap items-center gap-1">
-              {(overdue || recovery) && <span className="text-xs font-semibold text-red">BOUNCED</span>}
+              {recovery && <span className="text-xs font-semibold text-red">BOUNCED</span>}
               {matured && (
                 <Tag color="green" className="!m-0 !whitespace-normal !leading-snug" data-testid="matured-tag">
                   Matured: deposit or hand to agent
