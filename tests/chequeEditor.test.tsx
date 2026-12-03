@@ -137,8 +137,8 @@ describe('new cheque page', () => {
     const items = within(wheel).getAllByRole('menuitem')
     expect(items).toHaveLength(NEW_STATUSES.length)
     for (const s of NEW_STATUSES) expect(within(wheel).getByText(labelFor(s))).toBeInTheDocument()
-    await userEvent.click(within(wheel).getByText(labelFor('pdc_hold')))
-    await waitFor(() => expect(screen.getByTestId('status-chip')).toHaveTextContent(labelFor('pdc_hold')))
+    await userEvent.click(within(wheel).getByText(labelFor('paid_at_office')))
+    await waitFor(() => expect(screen.getByTestId('status-chip')).toHaveTextContent(labelFor('paid_at_office')))
     expect(screen.queryByTestId('status-wheel')).not.toBeInTheDocument()
   })
 

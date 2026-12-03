@@ -1,7 +1,7 @@
 /** Supabase-backed cheque repository. Status changes only go through the transition_cheque RPC. */
 
 import { getSupabase } from '../lib/supabase'
-import type { ChequeStatus } from './transitions'
+import type { ChequeStatus, HistoryStatus } from './transitions'
 
 export interface Cheque {
   id: string
@@ -31,6 +31,30 @@ export interface Remark {
   note: string
   author?: string
   nextActionDate?: string
+}
+
+/** Optional extras for a status move: a note on the event, and the follow-up date for a bounce. */
+export interface MoveOpts {
+  note?: string
+  nextActionDate?: string
+}
+
+/** What a cheque_events row records, for the History list. */
+export type EventKind = 'move' | 'remark' | 'edited' | 'deleted' | 'receipt'
+
+/** One cheque_events row (append-only history). */
+export interface ChequeEvent {
+  id: string
+  at: string
+  kind: EventKind
+  /** Status before; null on the first event of a cheque. Old events may name a removed status. */
+  from: HistoryStatus | null
+  to: HistoryStatus
+  note: string
+  /** Who did it; undefined for system moves, 'Office' when the profile is not visible to the caller. */
+  actor?: string
+  /** Names of the fields an edit changed (kind 'edited'). */
+  fields?: string[]
 }
 
 export type BankKind = 'bank' | 'saccos'
@@ -144,7 +168,14 @@ export interface ChequeRepo {
   addCheque(input: NewCheque): Promise<void>
   /** Admin only, audited: set any non-money status (T365). Needs a reason. */
   adminResetStatus(id: string, toStatus: ChequeStatus, version: number, reason: string): Promise<void>
-  transitionCheque(id: string, toStatus: ChequeStatus, version: number): Promise<void>
+  transitionCheque(id: string, toStatus: ChequeStatus, version: number, opts?: MoveOpts): Promise<void>
+  /**
+   * Calls the move_cheque_path RPC: walks allowed_transitions from the cheque's current status to
+   * toStatus (more than one hop is fine), one logged event per hop, all or nothing.
+   */
+  moveChequePath(id: string, toStatus: ChequeStatus, version: number, opts?: MoveOpts): Promise<void>
+  /** Every cheque_events row of one cheque, newest first (moves, remarks, edits, delete). */
+  listEvents(chequeId: string): Promise<ChequeEvent[]>
   /** Active banks only, unless includeInactive is true. */
   listBanks(includeInactive?: boolean): Promise<Bank[]>
   /** Agents (role = agent); active ones only unless includeInactive is true. */
@@ -221,6 +252,43 @@ export function chequePatchToJson(p: ChequePatch): Record<string, unknown> {
   return o
 }
 
+/** Reads what kind of event a cheque_events row is from its payload / status pair (shared with the fake). */
+export function eventFromRow(
+  r: {
+    id: number | string
+    at: string
+    from_status: HistoryStatus | null
+    to_status: HistoryStatus
+    note: string | null
+    receipt_id?: string | null
+    payload: Record<string, unknown> | null
+  },
+  actor: string | undefined,
+): ChequeEvent {
+  const p = r.payload
+  const kind: EventKind =
+    p && p.kind === 'remark'
+      ? 'remark'
+      : p && 'deleted' in p
+        ? 'deleted'
+        : r.receipt_id
+          ? 'receipt'
+          : r.from_status === r.to_status
+            ? 'edited'
+            : 'move'
+  const fields = kind === 'edited' && p ? Object.keys(p).filter((x) => x !== 'kind') : undefined
+  return {
+    id: String(r.id),
+    at: r.at,
+    kind,
+    from: r.from_status,
+    to: r.to_status,
+    note: r.note ?? '',
+    actor,
+    fields,
+  }
+}
+
 export const supabaseRepo: ChequeRepo = {
   async listCheques() {
     const sb = getSupabase()
@@ -275,13 +343,55 @@ export const supabaseRepo: ChequeRepo = {
     if (error) fail(error)
   },
 
-  async transitionCheque(id, toStatus, version) {
+  async transitionCheque(id, toStatus, version, opts) {
     const { error } = await getSupabase().rpc('transition_cheque', {
       cheque_id: id,
       to_status: toStatus,
       expected_version: version,
+      note: opts?.note ?? null,
+      next_action_date: opts?.nextActionDate ?? null,
     })
     if (error) fail(error)
+  },
+
+  async moveChequePath(id, toStatus, version, opts) {
+    const { error } = await getSupabase().rpc('move_cheque_path', {
+      cheque_id: id,
+      target_status: toStatus,
+      expected_version: version,
+      note: opts?.note ?? null,
+      next_action_date: opts?.nextActionDate ?? null,
+    })
+    if (error) fail(error)
+  },
+
+  async listEvents(chequeId) {
+    const sb = getSupabase()
+    const { data, error } = await sb
+      .from('cheque_events')
+      .select('id, at, from_status, to_status, note, actor_id, receipt_id, payload')
+      .eq('cheque_id', chequeId)
+      .order('at', { ascending: false })
+      .order('id', { ascending: false })
+    if (error) fail(error)
+    const rows = (data ?? []) as {
+      id: number | string
+      at: string
+      from_status: HistoryStatus | null
+      to_status: HistoryStatus
+      note: string | null
+      actor_id: string | null
+      receipt_id: string | null
+      payload: Record<string, unknown> | null
+    }[]
+    const ids = Array.from(new Set(rows.map((r) => r.actor_id).filter((x): x is string => !!x)))
+    const names = new Map<string, string>()
+    if (ids.length) {
+      // RLS: agents only see their own profile; other authors show as "Office".
+      const { data: ps } = await sb.from('profiles').select('id, full_name').in('id', ids)
+      for (const p of (ps ?? []) as { id: string; full_name: string }[]) names.set(p.id, p.full_name)
+    }
+    return rows.map((r) => eventFromRow(r, r.actor_id ? (names.get(r.actor_id) ?? 'Office') : undefined))
   },
 
   async adminResetStatus(id, toStatus, version, reason) {
@@ -502,8 +612,11 @@ export function setRepo(r: ChequeRepo): void {
 
 export const listCheques = () => active.listCheques()
 export const addCheque = (i: NewCheque) => active.addCheque(i)
-export const transitionCheque = (id: string, to: ChequeStatus, version: number) =>
-  active.transitionCheque(id, to, version)
+export const transitionCheque = (id: string, to: ChequeStatus, version: number, opts?: MoveOpts) =>
+  active.transitionCheque(id, to, version, opts)
+export const moveChequePath = (id: string, to: ChequeStatus, version: number, opts?: MoveOpts) =>
+  active.moveChequePath(id, to, version, opts)
+export const listEvents = (chequeId: string) => active.listEvents(chequeId)
 export const adminResetStatus = (id: string, to: ChequeStatus, version: number, reason: string) =>
   active.adminResetStatus(id, to, version, reason)
 export const listBanks = (includeInactive?: boolean) => active.listBanks(includeInactive)

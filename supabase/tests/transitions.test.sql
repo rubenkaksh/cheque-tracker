@@ -1,10 +1,11 @@
--- Transitions fix test (pgTAP). Spec: docs/audit/transitions-review.md section 4 (15 cases)
--- against migration 20261127000008_transitions_fix.sql.
+-- Transitions test (pgTAP). Spec: docs/audit/transitions-review.md section 4 (15 cases), reworked for
+-- migration 20261202000015_status_rework.sql (stale, pdc_hold and cleared removed).
+-- UNVERIFIED: written 2026-12-02 without a local database (Docker was down). Run: npx supabase test db
 -- Verify: npx supabase test db
 
 begin;
 
-select plan(53);
+select plan(49);
 
 -- Setup as superuser: users, bank, parties, fixture cheques (inserted directly in the
 -- status each case needs; dates are relative to the Asia/Kathmandu today). Rolled back at the end.
@@ -33,15 +34,15 @@ values
     ('10000000-0000-0000-0000-000000000002', 'CHQ-TT-0002', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0002', 'TT0002', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'bounced', 'a0000000-0000-0000-0000-00000000000a', 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000003', 'CHQ-TT-0003', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0003', 'TT0003', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'partial_cash', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000004', 'CHQ-TT-0004', 'c0000000-0000-0000-0000-0000000000c2', 'd0000000-0000-0000-0000-0000000000d1', 'TT0004', 'TT0004', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'bad_debt', null, 'ad000000-0000-0000-0000-0000000000ad'),
-    ('10000000-0000-0000-0000-000000000005', 'CHQ-TT-0005', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0005', 'TT0005', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'cleared', 'a0000000-0000-0000-0000-00000000000a', 'ad000000-0000-0000-0000-0000000000ad'),
+    ('10000000-0000-0000-0000-000000000005', 'CHQ-TT-0005', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0005', 'TT0005', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'closed_full_cash', 'a0000000-0000-0000-0000-00000000000a', 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000006', 'CHQ-TT-0006', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0006', 'TT0006', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'closed_full_cash', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000007', 'CHQ-TT-0007', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0007', 'TT0007', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'replaced', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000008', 'CHQ-TT-0008', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0008', 'TT0008', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'party_flagged', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000009', 'CHQ-TT-0009', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0009', 'TT0009', 100000, public.kathmandu_today() + (10), public.kathmandu_today() - 20, 'in_office', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000010', 'CHQ-TT-0010', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0010', 'TT0010', 100000, public.kathmandu_today() + (-300), public.kathmandu_today() - 20, 'in_office', null, 'ad000000-0000-0000-0000-0000000000ad'),
-    ('10000000-0000-0000-0000-000000000011', 'CHQ-TT-0011', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0011', 'TT0011', 100000, public.kathmandu_today() + (30), public.kathmandu_today() - 20, 'pdc_hold', null, 'ad000000-0000-0000-0000-0000000000ad'),
+    ('10000000-0000-0000-0000-000000000011', 'CHQ-TT-0011', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0011', 'TT0011', 100000, public.kathmandu_today() + (30), public.kathmandu_today() - 20, 'in_office', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000012', 'CHQ-TT-0012', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0012', 'TT0012', 100000, public.kathmandu_today() + (-30), public.kathmandu_today() - 20, 'in_office', null, 'ad000000-0000-0000-0000-0000000000ad'),
-    ('10000000-0000-0000-0000-000000000013', 'CHQ-TT-0013', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0013', 'TT0013', 100000, public.kathmandu_today() + (-300), public.kathmandu_today() - 20, 'pdc_hold', null, 'ad000000-0000-0000-0000-0000000000ad'),
+    ('10000000-0000-0000-0000-000000000013', 'CHQ-TT-0013', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0013', 'TT0013', 100000, public.kathmandu_today() + (-300), public.kathmandu_today() - 20, 'in_office', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000014', 'CHQ-TT-0014', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0014', 'TT0014', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'partial_cash', null, 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000015', 'CHQ-TT-0015', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0015', 'TT0015', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'bounced', 'b0000000-0000-0000-0000-00000000000b', 'ad000000-0000-0000-0000-0000000000ad'),
     ('10000000-0000-0000-0000-000000000016', 'CHQ-TT-0016', 'c0000000-0000-0000-0000-0000000000c1', 'd0000000-0000-0000-0000-0000000000d1', 'TT0016', 'TT0016', 100000, public.kathmandu_today() + (-10), public.kathmandu_today() - 20, 'bad_debt', null, 'ad000000-0000-0000-0000-0000000000ad'),
@@ -59,24 +60,23 @@ reset role;
 select set_eq(
     $$ select from_status::text, to_status::text, role from public.allowed_transitions $$,
     $$ select * from (values
-    ('with_agent','in_office','admin'),('with_agent','pdc_hold','admin'),('with_agent','deposited','admin'),('paid_at_office','in_office','admin'),
-    ('in_office','with_agent','admin'),('in_office','pdc_hold','admin'),('in_office','deposited','admin'),
-    ('in_office','stale','admin'),('pdc_hold','in_office','admin'),('pdc_hold','deposited','admin'),
-    ('pdc_hold','stale','admin'),('deposited','cleared','admin'),('deposited','bounced','admin'),
-    ('deposited','enquiry','admin'),('enquiry','cleared','admin'),('enquiry','bounced','admin'),
-    ('redeposit','cleared','admin'),('redeposit','bounced','admin'),('redeposit','enquiry','admin'),
+    ('with_agent','in_office','admin'),('with_agent','deposited','admin'),('paid_at_office','in_office','admin'),
+    ('in_office','with_agent','admin'),('in_office','deposited','admin'),
+    ('deposited','closed_full_cash','admin'),('deposited','partial_cash','admin'),('deposited','bounced','admin'),
+    ('deposited','enquiry','admin'),('enquiry','closed_full_cash','admin'),('enquiry','bounced','admin'),
+    ('redeposit','closed_full_cash','admin'),('redeposit','bounced','admin'),('redeposit','enquiry','admin'),
     ('bounced','redeposit','admin'),('bounced','replaced','admin'),('bounced','partial_cash','admin'),
     ('bounced','closed_full_cash','admin'),('bounced','bad_debt','admin'),('partial_cash','closed_full_cash','admin'),
-    ('partial_cash','replaced','admin'),('partial_cash','bad_debt','admin'),('stale','replaced','admin'),
-    ('stale','bad_debt','admin'),('bad_debt','party_flagged','admin'),('bad_debt','closed_full_cash','admin'),
-    ('with_agent','deposited','agent'),('deposited','cleared','agent'),('deposited','bounced','agent'),('bounced','partial_cash','agent'),('bounced','closed_full_cash','agent'),('partial_cash','closed_full_cash','agent')
+    ('partial_cash','replaced','admin'),('partial_cash','bad_debt','admin'),
+    ('bad_debt','party_flagged','admin'),('bad_debt','closed_full_cash','admin'),
+    ('with_agent','deposited','agent'),('deposited','closed_full_cash','agent'),('deposited','partial_cash','agent'),('deposited','bounced','agent'),('bounced','partial_cash','agent'),('bounced','closed_full_cash','agent'),('partial_cash','closed_full_cash','agent')
 ) as v(f,t,r) $$,
-    'allowed_transitions is exactly the 37 rows (review section 5 plus 0010 rows)'
+    'allowed_transitions is exactly the 31 rows of migration 0015'
 );
 select is(
     (select count(*)::int from public.allowed_transitions),
-    37,
-    'allowed_transitions has 37 rows'
+    31,
+    'allowed_transitions has 31 rows'
 );
 -- 2. transition_cheque into cash states raises from every from; replaced only via replace_cheque.
 reset role;
@@ -130,7 +130,7 @@ select throws_ok(
     $$ select public.transition_cheque('10000000-0000-0000-0000-000000000005'::uuid, 'in_office', 1) $$,
     'P0001',
     NULL,
-    'admin cannot move a cleared cheque'
+    'admin cannot move a closed_full_cash cheque (was cleared, id 5)'
 );
 select throws_ok(
     $$ select public.transition_cheque('10000000-0000-0000-0000-000000000006'::uuid, 'in_office', 1) $$,
@@ -158,18 +158,18 @@ select throws_ok(
     $$ select public.transition_cheque('10000000-0000-0000-0000-000000000005'::uuid, 'in_office', 1) $$,
     'P0001',
     NULL,
-    'agent cannot move a cleared cheque'
+    'agent cannot move a closed_full_cash cheque (was cleared, id 5)'
 );
--- 4. Admin cannot skip in_office -> cleared.
+-- 4. Admin cannot skip in_office -> closed_full_cash (it goes through deposited).
 reset role;
 set local role authenticated;
 set local request.jwt.claim.sub = 'ad000000-0000-0000-0000-0000000000ad';
 set local request.jwt.claims = '{"sub":"ad000000-0000-0000-0000-0000000000ad","role":"authenticated"}';
 select throws_ok(
-    $$ select public.transition_cheque('10000000-0000-0000-0000-000000000017'::uuid, 'cleared', 1) $$,
+    $$ select public.transition_cheque('10000000-0000-0000-0000-000000000017'::uuid, 'closed_full_cash', 1) $$,
     'P0001',
     NULL,
-    'in_office -> cleared raises'
+    'in_office -> closed_full_cash raises (single moves follow allowed_transitions)'
 );
 -- 5. Agents have no transition_cheque arrows.
 reset role;
@@ -282,51 +282,29 @@ select throws_ok(
     NULL,
     'deposit more than 6 months after maturity raises'
 );
--- 11. pdc_hold with a past maturity raises on transition and on create.
+-- 11. pdc_hold and stale no longer exist: no arrow reaches them, create_cheque refuses pdc_hold.
 select throws_ok(
     $$ select public.transition_cheque('10000000-0000-0000-0000-000000000012'::uuid, 'pdc_hold', 1) $$,
     'P0001',
     NULL,
-    'in_office -> pdc_hold with a past maturity raises'
+    'in_office -> pdc_hold raises (status removed)'
 );
 select throws_ok(
     $$ select public.create_cheque(
         party_id => 'c0000000-0000-0000-0000-0000000000c1'::uuid, bank_id => 'd0000000-0000-0000-0000-0000000000d1'::uuid, cheque_no => 'TTNEW01',
-        amount_paisa => 50000, maturity_date => public.kathmandu_today() - 30,
-        received_date => public.kathmandu_today() - 60, initial_status => 'pdc_hold',
-        agent_id => null) $$,
-    'P0001',
-    NULL,
-    'create_cheque pdc_hold with a past maturity raises'
-);
-select lives_ok(
-    $$ select public.create_cheque(
-        party_id => 'c0000000-0000-0000-0000-0000000000c1'::uuid, bank_id => 'd0000000-0000-0000-0000-0000000000d1'::uuid, cheque_no => 'TTNEW02',
         amount_paisa => 50000, maturity_date => public.kathmandu_today() + 30,
         received_date => public.kathmandu_today(), initial_status => 'pdc_hold',
         agent_id => null) $$,
-    'create_cheque pdc_hold with a future maturity succeeds'
-);
--- 12. Stale: raises before validity, succeeds after (in_office and pdc_hold).
-select throws_ok(
-    $$ select public.transition_cheque('10000000-0000-0000-0000-000000000012'::uuid, 'stale', 1) $$,
     'P0001',
     NULL,
-    'in_office -> stale within 6 months of maturity raises'
+    'create_cheque with initial_status pdc_hold raises (status removed)'
 );
+-- 12. in_office -> stale raises even long after maturity (status removed).
 select throws_ok(
-    $$ select public.transition_cheque('10000000-0000-0000-0000-000000000011'::uuid, 'stale', 1) $$,
-    'P0001',
-    NULL,
-    'pdc_hold -> stale before maturity raises'
-);
-select lives_ok(
     $$ select public.transition_cheque('10000000-0000-0000-0000-000000000010'::uuid, 'stale', 1) $$,
-    'in_office -> stale more than 6 months after maturity succeeds'
-);
-select lives_ok(
-    $$ select public.transition_cheque('10000000-0000-0000-0000-000000000013'::uuid, 'stale', 1) $$,
-    'pdc_hold -> stale more than 6 months after maturity succeeds'
+    'P0001',
+    NULL,
+    'in_office -> stale raises (status removed)'
 );
 -- 13. replace_cheque: admin only, creates a linked cheque for the outstanding balance.
 reset role;
@@ -347,7 +325,7 @@ select throws_ok(
     $$ select public.replace_cheque('10000000-0000-0000-0000-000000000005'::uuid, 1, 'TTREP002') $$,
     'P0001',
     NULL,
-    'replace_cheque from cleared raises'
+    'replace_cheque from closed_full_cash raises'
 );
 select throws_ok(
     $$ select public.replace_cheque('10000000-0000-0000-0000-000000000014'::uuid, 9, 'TTREP003') $$,

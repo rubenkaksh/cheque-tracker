@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { Button, Empty, Table, Tag } from 'antd'
 import { DeleteOutlined } from '@ant-design/icons'
 import type { Cheque } from '../data/chequeRepo'
@@ -5,6 +6,11 @@ import { colorFor, isTerminal, labelFor } from '../data/transitions'
 import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
 import { STATUS_ICONS } from './statusIcons'
+import MoveHost, { moveOptions, type MoveSpec } from './MoveHost'
+
+/** Same press time and slop as the cards (ChequeWidget). */
+const HOLD_MS = 500
+const SLOP = 8
 
 /**
  * Plain report of cheques, one row each, sorted by maturity: the month view
@@ -14,18 +20,63 @@ export default function ChequeTable({
   cheques,
   showAgent = true,
   onDelete,
+  moveFor,
+  onChanged,
 }: {
   cheques: Cheque[]
   showAgent?: boolean
   /** Admin only: when given, each row gets a delete button. */
   onDelete?: (c: Cheque) => void
+  /** What this role may do with a cheque: press-and-hold or right-click on a row opens the move menu. */
+  moveFor?: (c: Cheque) => MoveSpec
+  /** A cheque was moved: reload the list. */
+  onChanged?: () => void
 }) {
+  const [moving, setMoving] = useState<{ c: Cheque; origin: { x: number; y: number } | null; drag: boolean } | null>(null)
+  const hold = useRef<{ timer?: number; x: number; y: number }>({ x: 0, y: 0 })
+  /** The row the keyboard opened the menu from: focus returns to it on close. */
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const canMove = (c: Cheque) => !!moveFor && moveOptions(moveFor(c)).length > 0
+  const cancelHold = () => window.clearTimeout(hold.current.timer)
   const today = todayKathmandu()
   const rows = [...cheques].sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
   const total = rows.reduce((s, c) => s + c.amountPaisa, 0n)
   return (
+    <>
     <Table<Cheque>
       data-testid="cheque-table"
+      onRow={(c) => ({
+        tabIndex: canMove(c) ? 0 : undefined,
+        'aria-haspopup': canMove(c) ? 'menu' : undefined,
+        onPointerDown: (e) => {
+          cancelHold()
+          if (!canMove(c) || e.button !== 0 || e.pointerType === 'mouse') return
+          // touch / pen: press and hold; moving more than SLOP is a scroll, not a press
+          hold.current = { x: e.clientX, y: e.clientY }
+          const at = { x: e.clientX, y: e.clientY }
+          hold.current.timer = window.setTimeout(() => setMoving({ c, origin: at, drag: false }), HOLD_MS)
+        },
+        onPointerMove: (e) => {
+          if (Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) >= SLOP) cancelHold()
+        },
+        onPointerUp: cancelHold,
+        onPointerCancel: cancelHold,
+        onKeyDown: (e) => {
+          // Enter, Space or Shift+F10 on the focused row (not on a button inside it) opens the menu
+          if (!canMove(c) || e.target !== e.currentTarget) return
+          if (e.key === 'Enter' || e.key === ' ' || (e.key === 'F10' && e.shiftKey)) {
+            e.preventDefault()
+            returnFocus.current = e.currentTarget as HTMLElement
+            setMoving({ c, origin: null, drag: false })
+          }
+        },
+        onContextMenu: (e) => {
+          if (!canMove(c)) return
+          e.preventDefault()
+          cancelHold()
+          setMoving({ c, origin: e.clientX === 0 && e.clientY === 0 ? null : { x: e.clientX, y: e.clientY }, drag: false })
+        },
+      })}
       rowKey="id"
       size="small"
       pagination={false}
@@ -113,5 +164,26 @@ export default function ChequeTable({
         ) : null
       }
     />
+    {moving && moveFor && (
+      <MoveHost
+        cheque={moving.c}
+        spec={moveFor(moving.c)}
+        origin={moving.origin}
+        drag={moving.drag}
+        token={
+          <div className="w-44 rounded-md border border-line bg-[#fbf8ee] px-2 py-1.5 shadow-card">
+            <div className="truncate text-xs font-medium">{moving.c.party}</div>
+            <div className="font-mono text-sm font-bold">{formatNpr(Number(moving.c.amountPaisa))}</div>
+          </div>
+        }
+        onFinished={(changed) => {
+          setMoving(null)
+          returnFocus.current?.focus()
+          returnFocus.current = null
+          if (changed) onChanged?.()
+        }}
+      />
+    )}
+    </>
   )
 }

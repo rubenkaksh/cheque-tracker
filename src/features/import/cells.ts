@@ -226,12 +226,12 @@ const STATUS_WORDS: Record<string, ChequeStatus> = {
   withagent: 'with_agent', agent: 'with_agent', withagents: 'with_agent',
   paidatoffice: 'paid_at_office', paid: 'paid_at_office',
   inoffice: 'in_office', office: 'in_office', received: 'in_office', new: 'in_office', pending: 'in_office',
-  pdc: 'pdc_hold', pdchold: 'pdc_hold', hold: 'pdc_hold', onhold: 'pdc_hold', onholdpdc: 'pdc_hold', postdated: 'pdc_hold',
+  pdc: 'in_office', pdchold: 'in_office', hold: 'in_office', onhold: 'in_office', onholdpdc: 'in_office', postdated: 'in_office',
   deposited: 'deposited', deposit: 'deposited',
-  cleared: 'cleared', clear: 'cleared', clearance: 'cleared', encashed: 'cleared',
+  cleared: 'closed_full_cash', clear: 'closed_full_cash', clearance: 'closed_full_cash', encashed: 'closed_full_cash',
   bounced: 'bounced', bounce: 'bounced', returned: 'bounced', dishonoured: 'bounced', dishonored: 'bounced',
   enquiry: 'enquiry', inquiry: 'enquiry',
-  stale: 'stale', expired: 'stale',
+  stale: 'in_office', expired: 'in_office',
   closedfullcash: 'closed_full_cash', fullcash: 'closed_full_cash', cash: 'closed_full_cash',
   partialcash: 'partial_cash', partial: 'partial_cash',
   replaced: 'replaced',
@@ -241,7 +241,7 @@ const STATUS_WORDS: Record<string, ChequeStatus> = {
 }
 
 /** The statuses create_cheque accepts for a new cheque from an admin. */
-export const IMPORTABLE_STATUSES: ChequeStatus[] = ['in_office', 'with_agent', 'pdc_hold', 'paid_at_office']
+export const IMPORTABLE_STATUSES: ChequeStatus[] = ['in_office', 'with_agent', 'paid_at_office']
 
 export function parseStatus(c: Cell): Parsed<ChequeStatus> {
   const key = cellText(c).toLowerCase().replace(/[^a-z]/g, '')

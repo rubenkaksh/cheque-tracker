@@ -120,7 +120,7 @@ export interface PreviewChoices {
   skipParties?: Set<string>
 }
 
-const FINAL_STATUSES: ChequeStatus[] = ['cleared', 'closed_full_cash', 'replaced', 'party_flagged']
+const FINAL_STATUSES: ChequeStatus[] = ['closed_full_cash', 'replaced', 'party_flagged']
 
 function addUnknown(list: Map<string, Unknown>, key: string, name: string, line: number) {
   const u = list.get(key)
@@ -369,11 +369,10 @@ export function buildPreview(
     const newReasons: string[] = []
     if (!IMPORTABLE_STATUSES.includes(status)) {
       newReasons.push(
-        `status "${labelFor(status)}" cannot be set on import: leave it blank (or In office, With agent, On hold) and move the card on the board`,
+        `status "${labelFor(status)}" cannot be set on import: leave it blank (or In office, With agent) and move the card on the board`,
       )
     }
     if (status === 'with_agent' && !agentId) newReasons.push('status With agent needs an agent')
-    if (status === 'pdc_hold' && data.maturityDate <= ctx.today) newReasons.push('On hold (PDC) needs a maturity date in the future')
     if (data.receivedDate > ctx.today) newReasons.push('received date is in the future')
     if (data.maturityDate > addMonthsIso(data.receivedDate, 12)) newReasons.push('maturity date is more than 12 months after the received date')
     // create_cheque's soft duplicate check: refuse here rather than fail during the import.

@@ -55,7 +55,8 @@ describe('cheque numbers, banks, status', () => {
   })
   it('reads status words', () => {
     expect(parseStatus('With Agent')).toEqual({ ok: true, value: 'with_agent' })
-    expect(parseStatus('PDC')).toEqual({ ok: true, value: 'pdc_hold' })
+    expect(parseStatus('PDC')).toEqual({ ok: true, value: 'in_office' })
+    expect(parseStatus('Cleared')).toEqual({ ok: true, value: 'closed_full_cash' })
     expect(parseStatus('Bounced')).toEqual({ ok: true, value: 'bounced' })
     expect(parseStatus('maybe').ok).toBe(false)
   })

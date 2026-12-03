@@ -39,7 +39,7 @@ const CHEQUES = [
   ['TEST1005', 22000, -12, 'in_office'],
   ['TEST1006', 310000, 15, 'in_office'],
   ['TEST1007', 31500, -2, 'in_office', 'deposited'],
-  ['TEST1008', 56000, 3, 'in_office', 'pdc_hold'],
+  ['TEST1008', 56000, 3, 'in_office'],
 ]
 
 const { data: auth, error: authErr } = await sb.auth.signInWithPassword({ email, password })

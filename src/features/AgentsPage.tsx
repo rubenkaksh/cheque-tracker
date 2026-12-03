@@ -10,12 +10,13 @@ import {
   type AllowedTransition,
   type Cheque,
 } from '../data/chequeRepo'
-import { isTerminal, type ChequeStatus } from '../data/transitions'
+import { isTerminal, multiHopPaths, type ChequeStatus } from '../data/transitions'
 import { useAuth } from '../lib/auth'
 import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
 import { isOverdue } from '../lib/overdue'
 import ChequeTable from './ChequeTable'
+import type { MoveSpec } from './MoveHost'
 import { confirmDeleteCheque } from './confirmDelete'
 import ChequeWidget from './ChequeWidget'
 import Popup from './Popup'
@@ -114,6 +115,8 @@ export default function AgentsPage() {
 
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
     allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
+  const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
+  const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
   async function setActive(a: Agent, on: boolean) {
     setError(null)
@@ -235,6 +238,7 @@ export default function AgentsPage() {
                     cheque={c}
                     overdue={isOverdue(c, today)}
                     allowedTo={movesFor(c.status)}
+                    pathTo={pathsFor(c.status)}
                     onChanged={() => void reload()}
                   />
                 ))}
@@ -243,7 +247,13 @@ export default function AgentsPage() {
           ) : (
             <div data-testid="month-all">
               <div className="mb-2 text-xs text-muted">Agents' cheques maturing in {month.label}</div>
-              <ChequeTable cheques={monthRows} showAgent onDelete={(c) => confirmDeleteCheque(c, () => void reload())} />
+              <ChequeTable
+                cheques={monthRows}
+                showAgent
+                onDelete={(c) => confirmDeleteCheque(c, () => void reload())}
+                moveFor={moveSpec}
+                onChanged={() => void reload()}
+              />
             </div>
           )}
         </section>
@@ -291,6 +301,7 @@ export default function AgentsPage() {
                     cheque={c}
                     overdue={isOverdue(c, today)}
                     allowedTo={movesFor(c.status)}
+                    pathTo={pathsFor(c.status)}
                     onChanged={() => void reload()}
                   />
                 ))}
@@ -299,7 +310,7 @@ export default function AgentsPage() {
           ) : (
             <div data-testid={`month-${current.id}`}>
               <div className="mb-2 text-xs text-muted">Cheques maturing in {month.label}</div>
-              <ChequeTable cheques={monthRows} showAgent={false} />
+              <ChequeTable cheques={monthRows} showAgent={false} moveFor={moveSpec} onChanged={() => void reload()} />
             </div>
           )}
         </section>

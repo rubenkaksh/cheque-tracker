@@ -61,23 +61,29 @@ describe('role-aware dashboard actions', () => {
     const card = await cardFor('Test Mart')
     expect(within(card).getByText('With agent')).toBeInTheDocument()
     expect(within(card).getByTestId('matured-tag')).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: 'Hold' })).not.toBeInTheDocument()
     await userEvent.click(within(card).getByRole('button', { name: 'Move status' }))
     const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['Deposited'])
+    // the agent's only direct move is Deposited; the rest are reached through it
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual([
+      'Deposited',
+      'Closed (paid in full), via Deposited',
+      'Bounced, via Deposited',
+    ])
   })
 
-  it('agent sees Record cash (not Move status) on a bounced cheque', async () => {
+  it('agent sees Record cash and a Move status menu of only Partial cash / Closed on a bounced cheque', async () => {
     as('agent', <Dashboard />)
     const card = await cardFor('Test Hardware')
     expect(within(card).getByRole('button', { name: 'Record cash' })).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: 'Move status' })).not.toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('button', { name: 'Move status' }))
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Partial cash', 'Closed (paid in full)'])
   })
 
-  it('admin keeps Hold and Move status but not agent-only restrictions', async () => {
+  it('admin has Move status and no Hold button (pdc_hold is gone)', async () => {
     as('admin', <Dashboard />)
     const card = await cardFor('Test Traders')
-    expect(within(card).getByRole('button', { name: 'Hold' })).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Hold' })).not.toBeInTheDocument()
     expect(within(card).getByRole('button', { name: 'Move status' })).toBeInTheDocument()
   })
 

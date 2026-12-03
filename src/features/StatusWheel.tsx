@@ -8,6 +8,8 @@ import { STATUS_ICONS } from './statusIcons'
 interface Props {
   /** Statuses on the ring, in cyclic order (first sits at 12 o'clock). */
   options: ChequeStatus[]
+  /** Small second line per status, e.g. "via Deposited" for a multi-hop move. */
+  hints?: Partial<Record<ChequeStatus, string>>
   /** Where the press happened (viewport px); null centres the wheel. */
   origin: { x: number; y: number } | null
   /** True when the finger that long-pressed is still down and keeps dragging. */
@@ -32,10 +34,10 @@ type Pt = { x: number; y: number }
  * throw it toward a status: past 110 px or faster than 700 px/s it flies to
  * the nearest status in that direction; otherwise it springs back home.
  * A throw that misses every status by more than the aim cone springs back.
- * Final statuses (cleared, replaced, ...) ask for a confirm tap first.
+ * Final statuses (closed, replaced, ...) ask for a confirm tap first.
  * Tapping a status also picks it.
  */
-export default function StatusWheel({ options, origin, dragFromStart, token, onPick, onClose }: Props) {
+export default function StatusWheel({ options, hints, origin, dragFromStart, token, onPick, onClose }: Props) {
   const [offset, setOffset] = useState<Pt>({ x: 0, y: 0 })
   const [aim, setAim] = useState<number | null>(null)
   const [shown, setShown] = useState(false)
@@ -254,6 +256,7 @@ export default function StatusWheel({ options, origin, dragFromStart, token, onP
               key={s}
               type="button"
               role="menuitem"
+              aria-label={hints?.[s] ? `${labelFor(s)}, ${hints[s]}` : labelFor(s)}
               ref={i === 0 ? firstChip : undefined}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => !busy.current && choose(i)}
@@ -271,6 +274,7 @@ export default function StatusWheel({ options, origin, dragFromStart, token, onP
                 className={`!m-0 !rounded-full !px-3 !py-1 !text-[13px] !font-semibold shadow-card ${on ? '!ring-2 !ring-white' : ''}`}
               >
                 {labelFor(s)}
+                {hints?.[s] && <span className="ml-1 text-[10px] font-normal opacity-80">{hints[s]}</span>}
               </Tag>
             </button>
           )

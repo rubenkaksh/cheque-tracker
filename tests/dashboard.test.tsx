@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import Dashboard from '../src/features/Dashboard'
@@ -32,15 +32,17 @@ describe('Dashboard', () => {
     expect(after).toBe(1)
   })
 
-  it('Hold moves a cheque and its status tag changes', async () => {
+  it('right-click on a card opens the move menu; picking Deposited moves it and the tag changes', async () => {
     asAdmin(<Dashboard />)
     await screen.findAllByTestId('cheque-widget')
     await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Test Traders')
     const card = screen.getAllByTestId('cheque-widget')[0]
     expect(within(card).getByText('In office')).toBeInTheDocument()
-    await userEvent.click(within(card).getByRole('button', { name: 'Hold' }))
+    fireEvent.contextMenu(within(card).getByTestId('card-face'), { clientX: 40, clientY: 40 })
+    const menu = await screen.findByRole('menu')
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Deposited' }))
     await waitFor(() =>
-      expect(within(screen.getAllByTestId('cheque-widget')[0]).getByText('On hold (PDC)')).toBeInTheDocument(),
+      expect(within(screen.getAllByTestId('cheque-widget')[0]).getByText('Deposited')).toBeInTheDocument(),
     )
   })
 })

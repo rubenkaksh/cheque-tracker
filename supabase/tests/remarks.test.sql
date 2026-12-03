@@ -1,3 +1,4 @@
+-- UNVERIFIED after status rework (0015): edited 2026-12-02 without a local database (Docker down).
 -- add_remark + with_agent -> deposited (migration 0010). Verify: npx supabase test db
 
 begin;
@@ -17,7 +18,7 @@ insert into public.banks (id, name, kind) values
 insert into public.parties (id, name) values
     ('c0000000-0000-0000-0000-0000000000f1', 'Rem Party');
 
--- r1 bounced (agent f2), r2 cleared, r3 with_agent matured (agent f2).
+-- r1 bounced (agent f2), r2 closed_full_cash, r3 with_agent matured (agent f2).
 insert into public.cheques (
     id, ref_code, party_id, bank_id, cheque_no, cheque_no_norm, amount_paisa,
     maturity_date, received_date, status, agent_id, created_by
@@ -30,7 +31,7 @@ select ('e1000000-0000-0000-0000-0000000000' || v.n)::uuid, 'CHQ-REM-' || v.n,
        'ad000000-0000-0000-0000-0000000000f1'
 from (values
     ('a1', '200001', 'bounced'),
-    ('a2', '200002', 'cleared'),
+    ('a2', '200002', 'closed_full_cash'),
     ('a3', '200003', 'with_agent'),
     ('a4', '200004', 'with_agent'),
     ('a5', '200005', 'with_agent')
@@ -72,7 +73,7 @@ select throws_ok(
 );
 select throws_ok(
     $$ select public.add_remark('e1000000-0000-0000-0000-0000000000a2'::uuid, 'x', public.kathmandu_today() + 1) $$,
-    'P0001', 'cannot set a follow-up date on a cheque in status cleared', 'follow-up date on a cleared cheque raises'
+    'P0001', 'cannot set a follow-up date on a cheque in status closed_full_cash', 'follow-up date on a closed_full_cash cheque raises'
 );
 
 -- Agent sessions.
@@ -122,8 +123,8 @@ select lives_ok(
     'agent logs a follow-up remark on the bounced cheque'
 );
 select throws_ok(
-    $$ select public.transition_cheque('e1000000-0000-0000-0000-0000000000a5'::uuid, 'cleared', 1) $$,
-    'P0001', null, 'agent cannot clear a cheque that was never deposited'
+    $$ select public.transition_cheque('e1000000-0000-0000-0000-0000000000a5'::uuid, 'closed_full_cash', 1) $$,
+    'P0001', null, 'agent cannot close a cheque that was never deposited'
 );
 
 select * from finish();
