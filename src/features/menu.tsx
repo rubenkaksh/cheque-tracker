@@ -11,7 +11,7 @@ export type MenuKey = ChequeStatus | MenuAction
 
 export const ACTION_META: Record<MenuAction, { label: string; icon: ReactNode; color: string }> = {
   return: { label: 'Returned', icon: <ImportOutlined />, color: 'default' },
-  followup: { label: 'Follow up', icon: <CalendarOutlined />, color: 'blue' },
+  followup: { label: 'Follow up, new date', icon: <CalendarOutlined />, color: 'blue' },
   refollow: { label: 'New follow up', icon: <ScheduleOutlined />, color: 'orange' },
   newcheque: { label: 'New cheque for the rest', icon: <FileAddOutlined />, color: 'purple' },
   handover: { label: 'Hand to agent', icon: <UserAddOutlined />, color: 'blue' },
@@ -54,6 +54,8 @@ export function menuEntries(cheque: Cheque, role: Role | null | undefined, spec:
   }
   if (recovery) {
     if (on && cheque.agentId) add('return')
+    // a new cheque date takes a bounced cheque back to New; it needs an agent to be New with
+    if (on && cheque.status === 'bounced' && cheque.agentId) add('followup')
     add('refollow')
     if (on) add('newcheque')
     if (role === 'admin') add('handover')

@@ -30,6 +30,7 @@ function StatusTag({ s }: { s: HistoryStatus }) {
 
 /** What happened, in words the office reads: a move shows both statuses, other events a plain label. */
 function Headline({ e }: { e: ChequeEvent }) {
+  const labelFor = useStatusLabel()
   switch (e.kind) {
     case 'remark':
       return (
@@ -64,6 +65,7 @@ function Headline({ e }: { e: ChequeEvent }) {
         <span className="font-medium">
           <span aria-hidden className="mr-1.5">{ACTION_META.followup.icon}</span>
           Date moved from {formatAdAsBs(e.dates!.from)} to {formatAdAsBs(e.dates!.to)}
+          {e.from !== e.to && e.to && `, back to ${labelFor(e.to)}`}
         </span>
       )
     case 'receipt':

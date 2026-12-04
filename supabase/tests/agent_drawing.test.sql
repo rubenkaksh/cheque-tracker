@@ -3,7 +3,7 @@
 
 begin;
 
-select plan(46);
+select plan(53);
 
 insert into auth.users (id, aud, role, email) values
     ('ad000000-0000-0000-0000-000000000081', 'authenticated', 'authenticated', 'ag-admin@test.invalid'),
@@ -34,7 +34,9 @@ from (values
     ('c6', '800006', 'with_agent', 'a0000000-0000-0000-0000-000000000083', -3),
     ('c7', '800007', 'with_agent', 'a0000000-0000-0000-0000-000000000082', -250),
     ('c8', '800008', 'deposited', 'a0000000-0000-0000-0000-000000000082', -3),
-    ('c9', '800009', 'bounced', 'a0000000-0000-0000-0000-000000000082', -30)
+    ('c9', '800009', 'bounced', 'a0000000-0000-0000-0000-000000000082', -30),
+    ('ca', '800010', 'bounced', 'a0000000-0000-0000-0000-000000000082', -30),
+    ('cb', '800011', 'bounced', null, -30)
 ) as v(n, no, st, ag, d);
 select set_config('app.rpc', 'off', true);
 
@@ -46,7 +48,7 @@ select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-00000
 select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000c2'::uuid, 1, public.kathmandu_today() + 5) $$, 'P0001', null, 'the new date cannot be before the date written on the cheque');
 select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000c1'::uuid, 1, (public.kathmandu_today() - 3 + interval '6 months')::date + 1) $$, 'P0001', null, 'no date past 6 months from the cheque date');
 select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000c6'::uuid, 1, public.kathmandu_today() + 5) $$, 'P0001', null, 'not another agents cheque');
-select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000c4'::uuid, 1, public.kathmandu_today() + 5) $$, 'P0001', null, 'only a New cheque is postponed');
+select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000c8'::uuid, 1, public.kathmandu_today() + 5) $$, 'P0001', null, 'a deposited cheque cannot be given a new date');
 select lives_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000c1'::uuid, 1, public.kathmandu_today() + 10, 'party asked') $$, 'agent moves the date');
 select is((select maturity_date from public.cheques where id = 'f8000000-0000-0000-0000-0000000000c1'), public.kathmandu_today() + 10, 'maturity date is the new date');
 select is((select original_maturity_date from public.cheques where id = 'f8000000-0000-0000-0000-0000000000c1'), public.kathmandu_today() - 3, 'the written date is kept');
@@ -94,6 +96,18 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ad000000-0000-0000-0000-000000000081","role":"authenticated"}', true);
 select lives_ok($$ select public.return_cheque('f8000000-0000-0000-0000-0000000000c6'::uuid, 1) $$, 'admin returns any agents cheque');
 select throws_ok($$ select public.return_cheque('f8000000-0000-0000-0000-0000000000c9'::uuid, 2) $$, 'P0001', null, 'nothing to return when no agent holds it');
+
+-- Follow up (new date) on a bounced cheque: back to New.
+select throws_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000cb'::uuid, 1, public.kathmandu_today() + 5) $$, 'P0001', null, 'a bounced cheque with no agent cannot go back to New');
+select throws_ok($$ select public.transition_cheque('f8000000-0000-0000-0000-0000000000ca'::uuid, 'with_agent', 1) $$, 'P0001', null, 'no way back to New without a new date');
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-000000000082","role":"authenticated"}', true);
+select lives_ok($$ select public.postpone_cheque('f8000000-0000-0000-0000-0000000000ca'::uuid, 1, public.kathmandu_today() + 15, 'pays later') $$, 'agent gives a bounced cheque a new date');
+select is((select status::text || ' ' || agent_id::text from public.cheques where id = 'f8000000-0000-0000-0000-0000000000ca'), 'with_agent a0000000-0000-0000-0000-000000000082', 'it is New again with the same agent');
+select is((select (maturity_date = public.kathmandu_today() + 15 and original_maturity_date = public.kathmandu_today() - 30 and next_action_date = maturity_date) from public.cheques where id = 'f8000000-0000-0000-0000-0000000000ca'), true, 'new date set, written date kept');
+select is((select from_status::text || ' ' || to_status::text from public.cheque_events where cheque_id = 'f8000000-0000-0000-0000-0000000000ca'), 'bounced with_agent', 'history shows the move back');
+reset role;
+select public.auto_bounce_overdue() \g /dev/null
+select is((select status::text from public.cheques where id = 'f8000000-0000-0000-0000-0000000000ca'), 'with_agent', 'the nightly job leaves it until the new date passes');
 
 select * from finish();
 rollback;

@@ -149,16 +149,19 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
-      if (c.status !== 'with_agent') throw new Error(`a ${c.status} cheque cannot be postponed`)
+      if (c.status !== 'with_agent' && c.status !== 'bounced') throw new Error(`a ${c.status} cheque cannot be postponed`)
+      if (!c.agentId) throw new Error('hand the cheque to an agent before giving it a new date')
       const written = c.originalMaturityDate ?? c.maturityDate
       if (newDate <= today) throw new Error('the new date must be after today')
       if (newDate < written || newDate > addMonths(written, 6)) throw new Error('the new date is outside the bank limit')
       const from = c.maturityDate
+      const was = c.status
+      c.status = 'with_agent'
       c.originalMaturityDate = written
       c.maturityDate = newDate
       c.nextActionDate = newDate
       c.version += 1
-      events.unshift({ id: `e${events.length + 1}`, chequeId: id, at: new Date().toISOString(), kind: 'postponed', from: c.status, to: c.status, note: note ?? '', actor: 'Test User', dates: { from, to: newDate } })
+      events.unshift({ id: `e${events.length + 1}`, chequeId: id, at: new Date().toISOString(), kind: 'postponed', from: was, to: 'with_agent', note: note ?? '', actor: 'Test User', dates: { from, to: newDate } })
     },
     async partPaidNewCheque(i) {
       const c = rows.find((r) => r.id === i.chequeId)

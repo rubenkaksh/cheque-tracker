@@ -1,4 +1,5 @@
--- Agent status moves from the owner's drawing (2026-12-04): Returned, Follow up (new date), Partial / Full on a
+-- Agent status moves from the owner's drawing (2026-12-04): Returned, Follow up (new date; a bounced cheque
+-- goes back to New), Partial / Full on a
 -- New (with_agent) cheque, and "part paid now, the rest on a new cheque".
 -- NOT YET APPLIED to hosted. Apply the whole file once, then build the app with VITE_AGENT_DRAWING=on.
 
@@ -392,8 +393,14 @@ begin
     if v_role = 'agent' and r.agent_id is distinct from v_uid then
         raise exception 'agents can only move their own cheques';
     end if;
-    if r.status <> 'with_agent' then
-        raise exception 'only a cheque with an agent can be given a new date (status is %)', r.status;
+    -- A bounced cheque given a new date goes back to New (owner 2026-12-04, replaces the 3 December rule).
+    -- Only through here: there is no bounced -> with_agent row in allowed_transitions, so it cannot go back
+    -- without a new date (it would bounce again overnight).
+    if r.status not in ('with_agent', 'bounced') then
+        raise exception 'only a New or bounced cheque can be given a new date (status is %)', r.status;
+    end if;
+    if r.agent_id is null then
+        raise exception 'hand the cheque to an agent before giving it a new date';
     end if;
     v_written := coalesce(r.original_maturity_date, r.maturity_date);
     v_limit := (v_written + interval '6 months')::date;
@@ -410,14 +417,15 @@ begin
 
     perform set_config('app.rpc', 'on', true);
     update public.cheques c
-       set original_maturity_date = v_written,
+       set status = 'with_agent',
+           original_maturity_date = v_written,
            maturity_date = new_date,
            next_action_date = new_date
      where c.id = cheque_id;
     perform set_config('app.rpc', 'off', true);
 
     insert into public.cheque_events (cheque_id, from_status, to_status, actor_id, note, payload)
-    values (cheque_id, r.status, r.status, v_uid, note,
+    values (cheque_id, r.status, 'with_agent', v_uid, note,
             jsonb_build_object('kind', 'postponed', 'from', r.maturity_date, 'to', new_date));
 
     return r.version + 1;
