@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -49,6 +49,9 @@ async function cardFor(text: string) {
   return openCard(text)
 }
 
+/** The move menu: long press on a phone, right-click here. */
+const openMoves = (card: HTMLElement) => fireEvent.contextMenu(within(card).getByTestId('card-face'), { clientX: 50, clientY: 50 })
+
 describe('role-aware dashboard actions', () => {
   let repo: ChequeRepo
   beforeEach(() => {
@@ -59,9 +62,10 @@ describe('role-aware dashboard actions', () => {
   it('agent on own matured with_agent cheque can only deposit (withdraw at bank/SACCOS)', async () => {
     as('agent', <Dashboard />)
     const card = await cardFor('Test Mart')
-    expect(within(card).getByText('With agent')).toBeInTheDocument()
+    // to the agent holding it, the cheque is simply new (owner drawing 2026-12-04)
+    expect(within(card).getByText('New')).toBeInTheDocument()
     expect(within(card).getByTestId('matured-tag')).toBeInTheDocument()
-    await userEvent.click(within(card).getByRole('button', { name: 'Move status' }))
+    openMoves(card)
     const items = await screen.findAllByRole('menuitem')
     // the agent's only direct move is Deposited; the rest are reached through it
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual([
@@ -71,27 +75,28 @@ describe('role-aware dashboard actions', () => {
     ])
   })
 
-  it('agent sees Record cash and a Move status menu of only Partial cash / Closed on a bounced cheque', async () => {
+  it('agent gets Partial cash, Closed and New follow up on a bounced cheque while the 0018 moves are off', async () => {
     as('agent', <Dashboard />)
     const card = await cardFor('Test Hardware')
-    expect(within(card).getByRole('button', { name: 'Record cash' })).toBeInTheDocument()
-    await userEvent.click(within(card).getByRole('button', { name: 'Move status' }))
+    openMoves(card)
     const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Partial cash', 'Closed (paid in full)'])
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Partial cash', 'Closed (paid in full)', 'New follow up'])
   })
 
-  it('admin has Move status and no Hold button (pdc_hold is gone)', async () => {
+  it('admin has a move menu and no Hold button (pdc_hold is gone)', async () => {
     as('admin', <Dashboard />)
     const card = await cardFor('Test Traders')
     expect(within(card).queryByRole('button', { name: 'Hold' })).not.toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: 'Move status' })).toBeInTheDocument()
+    openMoves(card)
+    expect(await screen.findAllByRole('menuitem')).not.toHaveLength(0)
   })
 
-  it('Record cash opens, shows the balance and calls recordReceipt on the repo', async () => {
+  it('Partial cash from the move menu opens Record cash, shows the balance and calls recordReceipt on the repo', async () => {
     const spy = vi.spyOn(repo, 'recordReceipt')
     as('agent', <Dashboard />)
     const card = await cardFor('Test Hardware')
-    await userEvent.click(within(card).getByRole('button', { name: 'Record cash' }))
+    openMoves(card)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Partial cash' }))
     const dialog = (await screen.findByTestId('receipt-balance')).closest('[role="dialog"]') as HTMLElement
     await waitFor(() => expect(within(dialog).getByTestId('receipt-balance')).toHaveTextContent('NPR 22,000'))
     await userEvent.type(within(dialog).getByLabelText('Amount (NPR)'), '5000')
@@ -104,6 +109,15 @@ describe('role-aware dashboard actions', () => {
       receivedOn: todayKathmandu(),
     })
     await waitFor(() => expect(within(screen.getByTestId('cheque-widget')).getByText('Partial cash')).toBeInTheDocument())
+    // a part-paid cheque takes the next part payment too, with the amount typed
+    openMoves(screen.getByTestId('cheque-widget'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Partial cash' }))
+    const next = (await screen.findAllByTestId('receipt-balance')).at(-1)!.closest('[role="dialog"]') as HTMLElement
+    await waitFor(() => expect(within(next).getByTestId('receipt-balance')).toHaveTextContent('NPR 17,000'))
+    await userEvent.type(within(next).getByLabelText('Amount (NPR)'), '2000')
+    await userEvent.click(within(next).getByRole('button', { name: 'Record' }))
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    expect(spy.mock.calls[1][0]).toMatchObject({ chequeId: 'fake-5', amountPaisa: 200000n })
   })
 
   it('agent sees only the Dashboard tab', async () => {

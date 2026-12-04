@@ -20,11 +20,13 @@ const METHODS: { value: ReceiptMethod; label: string }[] = [
 interface Props {
   cheque: Cheque
   open: boolean
+  /** Paid in full: the amount is the outstanding balance, nothing to type. */
+  full?: boolean
   onClose: () => void
   onDone: () => void
 }
 
-export default function RecordCashModal({ cheque, open, onClose, onDone }: Props) {
+export default function RecordCashModal({ cheque, open, full = false, onClose, onDone }: Props) {
   const [form] = Form.useForm<Values>()
   const [balance, setBalance] = useState<bigint | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -35,12 +37,16 @@ export default function RecordCashModal({ cheque, open, onClose, onDone }: Props
     let alive = true
     setError(null)
     getBalance(cheque.id)
-      .then((b) => alive && setBalance(b))
+      .then((b) => {
+        if (!alive) return
+        setBalance(b)
+        if (full) form.setFieldValue('amount', `${b / 100n}.${String(b % 100n).padStart(2, '0')}`)
+      })
       .catch(() => alive && setBalance(null))
     return () => {
       alive = false
     }
-  }, [open, cheque.id])
+  }, [open, cheque.id, full, form])
 
   async function onFinish(v: Values) {
     setError(null)
@@ -76,7 +82,7 @@ export default function RecordCashModal({ cheque, open, onClose, onDone }: Props
 
   return (
     <Modal
-      title="Record cash"
+      title={full ? 'Paid in full' : 'Record cash'}
       open={open}
       onCancel={onClose}
       onOk={() => form.submit()}
@@ -96,7 +102,7 @@ export default function RecordCashModal({ cheque, open, onClose, onDone }: Props
         onFinish={onFinish}
       >
         <Form.Item label="Amount (NPR)" name="amount" required rules={[{ required: true, message: 'Amount is required' }]}>
-          <InputNumber<string> stringMode min="0" step="0.01" precision={2} className="!w-full" />
+          <InputNumber<string> stringMode min="0" step="0.01" precision={2} className="!w-full" readOnly={full} />
         </Form.Item>
         <Form.Item label="Method" name="method" required>
           <Select options={METHODS} />

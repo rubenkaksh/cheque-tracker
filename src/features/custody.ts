@@ -23,7 +23,7 @@ export interface Custody {
 
 /** The custody line on the read-only card: who holds the cheque right now. */
 export function custodyOf(c: Pick<Cheque, 'status' | 'agent' | 'agentId'>): Custody | null {
-  if (agentMissing(c)) return { text: 'Agent not set: swipe ← and choose Hand to agent', tone: 'missing' }
+  if (agentMissing(c)) return { text: 'Agent not set: swipe ←, choose Edit, tap the agent line', tone: 'missing' }
   if (c.status === 'with_agent') return { text: `With ${c.agent ?? 'agent'}`, tone: 'held' }
   if (isWithAgent(c)) return { text: `With ${c.agent ?? 'agent'} for recovery`, tone: 'held' }
   if (c.status === 'bounced' || c.status === 'partial_cash') return { text: 'On hold at office (no agent)', tone: 'info' }

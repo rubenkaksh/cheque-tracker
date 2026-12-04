@@ -68,7 +68,7 @@ test('agent sees own cheques only, creates one, and records a cash receipt', asy
   await expect(card).toBeVisible()
   await expect(card).toContainText('With agent')
   // Migration 0010: an agent may deposit their own with_agent cheque at the bank, nothing else.
-  await card.getByRole('button', { name: 'Move status' }).click()
+  await card.getByTestId('card-face').click({ button: 'right' })
   // Migration 0015: the menu also offers Full cash and Bounced, each reached through Deposited.
   await expect(page.getByRole('menuitem', { name: 'Deposited' })).toBeVisible()
   await expect(page.getByRole('menuitem')).toHaveCount(3)
@@ -96,8 +96,8 @@ test('agent sees own cheques only, creates one, and records a cash receipt', asy
   await page.getByText('All', { exact: true }).click()
   const bounced = page.getByTestId('cheque-widget').filter({ hasText: party })
   await expect(bounced).toContainText('Bounced')
-  await expect(bounced.getByRole('button', { name: 'Move status' })).toHaveCount(0)
-  await bounced.getByRole('button', { name: 'Record cash' }).click()
+  await bounced.getByTestId('card-face').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Partial cash' }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByTestId('receipt-balance')).toContainText('NPR 12,345')
   await dlg.getByLabel('Amount (NPR)').fill('2000')

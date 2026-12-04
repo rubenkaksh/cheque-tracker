@@ -3,11 +3,7 @@ import { Tag, message } from 'antd'
 import {
   CheckOutlined,
   DeleteOutlined,
-  DollarOutlined,
   EditOutlined,
-  MessageOutlined,
-  SwapOutlined,
-  UserSwitchOutlined,
 } from '@ant-design/icons'
 import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import { formatNpr, toPaisa } from '../lib/money'
@@ -30,15 +26,15 @@ import { normaliseChequeNo } from '../lib/validation'
 import ChequeFace from './cheque/ChequeFace'
 import ChequeEditor from './cheque/ChequeEditor'
 import { draftIssues, type Draft, type FieldId } from './cheque/fields'
-import RecordCashModal from './RecordCashModal'
-import { colorFor, isMatured, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
+import { colorFor, isMatured, isTerminal, type ChequeStatus } from '../data/transitions'
 import { confirmDeleteCheque } from './confirmDelete'
-import RemarksPanel from './RemarksPanel'
-import AssignAgentPanel from './AssignAgentPanel'
 import { custodyOf } from './custody'
 import { useAuth } from '../lib/auth'
+import MoveHost, { type MoveSpec } from './MoveHost'
+import { menuEntries } from './menu'
+import { useStatusLabel } from './useStatusLabel'
 import Popup from './Popup'
-import MoveHost, { moveOptions, type MoveSpec } from './MoveHost'
+import RemarksPanel from './RemarksPanel'
 import { animateSpring, SPRINGS, VelocityTracker } from '../lib/spring'
 
 interface Props {
@@ -54,9 +50,6 @@ interface Props {
   /** Told when this card enters or leaves inline edit (Dashboard keeps one card in edit at a time). */
   onEditingChange?: (editing: boolean) => void
 }
-
-/** Cash-taking targets: the Record cash tray button covers them for bounced / part-paid cheques. */
-const RECEIPT_ONLY: ChequeStatus[] = ['partial_cash', 'closed_full_cash']
 
 /** Long-press time before the status wheel opens (ms). */
 const HOLD_MS = 500
@@ -100,7 +93,7 @@ function draftOf(c: Cheque, banks: Bank[]): Draft {
 
 export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onChanged, locked = false, onEditingChange }: Props) {
   const { role } = useAuth()
-  const [cashOpen, setCashOpen] = useState(false)
+  const labelFor = useStatusLabel()
   // ── inline edit: the card itself becomes editable, one field saved at a time ──
   const [editing, setEditing] = useState(false)
   const editingRef = useRef(false)
@@ -113,20 +106,17 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
   const [fieldErr, setFieldErr] = useState<Partial<Record<FieldId, string>>>({})
   const [savingField, setSavingField] = useState<FieldId | null>(null)
   const versionRef = useRef(cheque.version)
-  const [remarksOpen, setRemarksOpen] = useState(false)
-  const [assignOpen, setAssignOpen] = useState(false)
   const [wheel, setWheel] = useState<{ origin: { x: number; y: number } | null; drag: boolean } | null>(null)
+  const [remarksOpen, setRemarksOpen] = useState(false)
   const today = todayKathmandu()
   const matured = isMatured(cheque.status, cheque.maturityDate, today)
   const recovery = cheque.status === 'bounced' || cheque.status === 'partial_cash'
-  // admin names or changes the holder of a bounced/part-paid cheque, or of one already out with an agent
-  const canAssign = role === 'admin' && (recovery || cheque.status === 'with_agent')
   const followUpDue = !isTerminal(cheque.status) && !!cheque.nextActionDate && cheque.nextActionDate <= today
   const canEdit = role === 'admin' && !isTerminal(cheque.status)
-  const receiptStage = cheque.status === 'bounced' || cheque.status === 'partial_cash'
-  // every status this role may move the cheque to, direct or through other statuses (MoveHost does the move)
-  const hasMoves = moveOptions({ allowedTo, pathTo }).length > 0
-  const canRecordCash = receiptStage && allowedTo.some((s) => RECEIPT_ONLY.includes(s))
+  // anything this role may do with the cheque: a status (direct or through others) or an action (MoveHost does it)
+  const hasMoves = menuEntries(cheque, role, { allowedTo, pathTo }).length > 0
+  // the swipe tray holds Edit and Delete only (owner 2026-12-04), both admin: others have no tray
+  const hasTray = role === 'admin'
 
   // A reload brings the server's truth (and version) back into the draft.
   useEffect(() => {
@@ -279,7 +269,11 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
   /** Pointers currently down on the card face: a second one is a pinch, never a hold or swipe. */
   const pointers = useRef(new Set<number>())
 
+  /** Set by a clean tap (no drag, no hold, tray closed): the click that follows opens remarks and history. */
+  const tapped = useRef(false)
+
   function onPointerDown(e: React.PointerEvent) {
+    tapped.current = false
     pointers.current.add(e.pointerId)
     if (pointers.current.size > 1) {
       window.clearTimeout(holdTimer.current)
@@ -312,7 +306,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
     if (m === 'pending') {
       if (Math.hypot(dx, dy) < SLOP) return
       window.clearTimeout(holdTimer.current)
-      if (Math.abs(dx) > Math.abs(dy)) {
+      if (hasTray && Math.abs(dx) > Math.abs(dy)) {
         mode.current = 'swipe'
         fgRef.current?.setPointerCapture?.(e.pointerId)
       } else {
@@ -344,32 +338,17 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
       const w = trayW.current
       const open = vx < -500 || (vx <= 500 && xRef.current < -w / 2)
       snapTo(open ? -w : 0, vx)
-    } else if (m === 'pending' && xRef.current !== 0) {
-      snapTo(0) // tap on an open card closes the tray
+    } else if (m === 'pending') {
+      if (xRef.current !== 0) snapTo(0) // tap on an open card closes the tray
+      else tapped.current = e.type === 'pointerup'
     }
   }
 
   const actions: Action[] = [
-    { key: 'remarks', label: 'Remarks', icon: <MessageOutlined />, bg: 'bg-blue', onClick: () => setRemarksOpen(true) },
-    ...(canAssign
-      ? [{
-          key: 'assign',
-          label: cheque.agentId ? 'Change agent' : 'Hand to agent',
-          icon: <UserSwitchOutlined />,
-          bg: 'bg-green-2',
-          onClick: () => setAssignOpen(true),
-        }]
-      : []),
-    ...(role === 'admin'
+    ...(hasTray
       ? [{ key: 'delete', label: 'Delete', icon: <DeleteOutlined />, bg: 'bg-red', onClick: () => confirmDeleteCheque(cheque, onChanged) }]
       : []),
     ...(canEdit ? [{ key: 'edit', label: 'Edit', icon: <EditOutlined />, bg: 'bg-muted', onClick: startEdit }] : []),
-    ...(canRecordCash
-      ? [{ key: 'cash', label: 'Record cash', icon: <DollarOutlined />, bg: 'bg-amber', onClick: () => setCashOpen(true) }]
-      : []),
-    ...(hasMoves
-      ? [{ key: 'move', label: 'Move status', icon: <SwapOutlined />, bg: 'bg-green', onClick: () => openWheel(null, false) }]
-      : []),
   ]
 
   const token = (
@@ -436,6 +415,11 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
         onLostPointerCapture={forgetPointer}
         tabIndex={editing || locked || !hasMoves ? undefined : 0}
         aria-haspopup={hasMoves ? 'menu' : undefined}
+        onClick={() => {
+          // opened on click, not pointerup: the sheet must not be there to catch this same click
+          if (tapped.current) setRemarksOpen(true)
+          tapped.current = false
+        }}
         onKeyDown={(e) => {
           // Enter, Space or Shift+F10 on the focused card face (not on a control inside it) opens the menu
           if (!hasMoves || wheel || editing || locked || e.target !== e.currentTarget) return
@@ -479,6 +463,17 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
               {followUpDue && ' (due)'}
             </div>
           )
+          const moved = cheque.originalMaturityDate && cheque.originalMaturityDate !== cheque.maturityDate && (
+            <div data-testid="date-moved" className="mt-2 pl-1 text-xs text-muted">
+              Cheque date {formatAdAsBs(cheque.originalMaturityDate)}, moved to {formatAdAsBs(cheque.maturityDate)}
+            </div>
+          )
+          const extra = (
+            <>
+              {moved}
+              {followUp}
+            </>
+          )
           if (editing)
             return (
               <ChequeEditor
@@ -501,7 +496,7 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
                 fallback={{ bank: cheque.bank, bankColor: cheque.bankColor, bankKind: cheque.bankKind, agent: cheque.agent }}
                 flags={flags}
                 statusTag={statusTag}
-                extra={followUp}
+                extra={extra}
                 corner={
                   <button
                     type="button"
@@ -540,13 +535,13 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
                   </span>
                 )
               })()}
-              extra={followUp}
+              extra={extra}
               footerRight={
                 <span className="flex items-center gap-1">
                   <span className="font-sans text-[10px] text-muted/80" aria-hidden>
-                    {hasMoves ? 'hold to move · ' : ''}swipe ← for actions
+                    {['tap: history', hasMoves && 'hold: move', hasTray && 'swipe ←'].filter(Boolean).join(' · ')}
                   </span>
-                  <button
+                  {hasTray && <button
                     type="button"
                     data-testid="more-actions"
                     aria-label="Show actions"
@@ -555,13 +550,17 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
                     onClick={() => snapTo(xRef.current < 0 ? 0 : -trayW.current)}
                   >
                     ⋯
-                  </button>
+                  </button>}
                 </span>
               }
             />
           )
         })()}
       </div>
+
+      <Popup title="Remarks and history" open={remarksOpen} onClose={() => setRemarksOpen(false)}>
+        <RemarksPanel cheque={cheque} onChanged={onChanged} />
+      </Popup>
 
       {wheel && (
         <MoveHost
@@ -574,36 +573,6 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
             setWheel(null)
             fgRef.current?.focus()
             if (changed) onChanged()
-          }}
-        />
-      )}
-
-      <Popup title="Remarks and follow-up" open={remarksOpen} onClose={() => setRemarksOpen(false)}>
-        <RemarksPanel cheque={cheque} onChanged={onChanged} />
-      </Popup>
-      {canAssign && (
-        <Popup
-          title={cheque.status === 'with_agent' ? 'Cheque with agent' : 'Bounced cheque: hold or agent'}
-          open={assignOpen}
-          onClose={() => setAssignOpen(false)}
-        >
-          <AssignAgentPanel
-            cheque={cheque}
-            onDone={() => {
-              setAssignOpen(false)
-              onChanged()
-            }}
-          />
-        </Popup>
-      )}
-      {canRecordCash && (
-        <RecordCashModal
-          cheque={cheque}
-          open={cashOpen}
-          onClose={() => setCashOpen(false)}
-          onDone={() => {
-            setCashOpen(false)
-            onChanged()
           }}
         />
       )}

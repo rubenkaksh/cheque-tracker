@@ -69,14 +69,14 @@ select set_eq(
     ('bounced','closed_full_cash','admin'),('bounced','bad_debt','admin'),('partial_cash','closed_full_cash','admin'),
     ('partial_cash','replaced','admin'),('partial_cash','bad_debt','admin'),
     ('bad_debt','party_flagged','admin'),('bad_debt','closed_full_cash','admin'),
-    ('with_agent','deposited','agent'),('deposited','closed_full_cash','agent'),('deposited','partial_cash','agent'),('deposited','bounced','agent'),('bounced','partial_cash','agent'),('bounced','closed_full_cash','agent'),('partial_cash','closed_full_cash','agent')
+    ('with_agent','deposited','agent'),('deposited','closed_full_cash','agent'),('deposited','partial_cash','agent'),('deposited','bounced','agent'),('bounced','partial_cash','agent'),('bounced','closed_full_cash','agent'),('partial_cash','closed_full_cash','agent'),('with_agent','partial_cash','agent'),('with_agent','closed_full_cash','agent'),('partial_cash','replaced','agent'),('with_agent','partial_cash','admin'),('with_agent','closed_full_cash','admin')
 ) as v(f,t,r) $$,
-    'allowed_transitions is exactly the 31 rows of migration 0015'
+    'allowed_transitions is exactly the 36 rows of migrations 0015 and 0018'
 );
 select is(
     (select count(*)::int from public.allowed_transitions),
-    31,
-    'allowed_transitions has 31 rows'
+    36,
+    'allowed_transitions has 36 rows'
 );
 -- 2. transition_cheque into cash states raises from every from; replaced only via replace_cheque.
 reset role;

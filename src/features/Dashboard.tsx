@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Typography } from 'antd'
-import { AppstoreOutlined, CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Switch, Typography } from 'antd'
+import { CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined } from '@ant-design/icons'
 import { ACCEPT } from './import/readWorkbook'
 import { listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
-import { ALL_STATUSES, isTerminal, labelFor, multiHopPaths, type ChequeStatus } from '../data/transitions'
+import { useStatusLabel } from './useStatusLabel'
+import { ALL_STATUSES, isTerminal, multiHopPaths, visibleRows, type ChequeStatus } from '../data/transitions'
 import { bsMonthRange, formatAdAsBs, formatBsAd, todayKathmandu } from '../lib/bsdate'
 import ChequeTable from './ChequeTable'
 import type { MoveSpec } from './MoveHost'
@@ -14,6 +15,9 @@ import Popup from './Popup'
 import { STATUS_ICONS } from './statusIcons'
 import { toPaisa } from '../lib/money'
 import { confirmDeleteCheque } from './confirmDelete'
+import AmountSlider from './AmountSlider'
+import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
+import { useHidePaid } from '../lib/useStored'
 
 // Owner 2026-12-01: 'Critical today' and 'This week' replaced by 'This month', shown as a table.
 // Owner 2026-12-01: 'Follow-ups due' removed; 'Overdue' became 'Bounced'.
@@ -21,26 +25,6 @@ import { confirmDeleteCheque } from './confirmDelete'
 // status (red stripe only); the Bounced tab and count also list overdue ones (see inBouncedList). Automation comes later.
 // Owner 2026-12-03: All is the same table as This month, over every date.
 type Range = 'today' | 'bounced' | 'month' | 'all'
-type Layout = 'list' | 'grid'
-
-const LAYOUT_KEY = 'ct.dashboard.layout'
-
-function readLayout(): Layout {
-  try {
-    return localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'list'
-  } catch {
-    return 'list'
-  }
-}
-
-function writeLayout(layout: Layout) {
-  try {
-    localStorage.setItem(LAYOUT_KEY, layout)
-  } catch {
-    // storage unavailable (private mode, quota): keep the in-memory choice only
-  }
-}
-
 export default function Dashboard({
   onNew = () => {},
   onImport,
@@ -51,11 +35,8 @@ export default function Dashboard({
 }) {
   const today = todayKathmandu()
   const { role } = useAuth()
+  const labelFor = useStatusLabel()
   const fileInput = useRef<HTMLInputElement>(null)
-  const [layout, setLayout] = useState<Layout>(readLayout)
-  useEffect(() => {
-    writeLayout(layout)
-  }, [layout])
   const [allowed, setAllowed] = useState<AllowedTransition[]>([])
   const [all, setAll] = useState<Cheque[]>([])
   const [loading, setLoading] = useState(true)
@@ -71,6 +52,9 @@ export default function Dashboard({
   // Id of the one card in inline edit. While set, every other card is inert and re-sorting actions are off.
   const [editingId, setEditingId] = useState<string | null>(null)
   const editLocked = editingId !== null
+  const longRange = range === 'month' || range === 'all'
+  const { mode, layout, setMode } = useViewMode('dashboard', range, longRange, 'list')
+  const [hidePaid, setHidePaid] = useHidePaid()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -95,7 +79,7 @@ export default function Dashboard({
   }, [])
 
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
-    allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
+    visibleRows(allowed).filter((a) => a.role === role && a.from === from).map((a) => a.to)
   const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
   const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
@@ -116,10 +100,11 @@ export default function Dashboard({
   const minP = bound(minAmt)
   const maxP = bound(maxAmt)
   const badAmt = (v: string) => v.trim() !== '' && bound(v) === null
-  const activeFilters = [status, bank, minP !== null || maxP !== null ? 'amount' : undefined].filter(Boolean).length
+  const hidingPaid = longRange && hidePaid
+  const activeFilters = [status, bank, minP !== null || maxP !== null ? 'amount' : undefined, hidingPaid ? 'paid' : undefined].filter(Boolean).length
+  const maxAmountPaisa = all.reduce((m, c) => (c.amountPaisa > m ? c.amountPaisa : m), 0n)
 
   const month = bsMonthRange(today)
-  const isTable = range === 'month' || range === 'all'
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
   const rows: Cheque[] = all
     .filter((c) => {
@@ -127,6 +112,7 @@ export default function Dashboard({
       if (range === 'bounced' && !inBouncedList(c, today)) return false
       if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
       if (status && c.status !== status) return false
+      if (hidingPaid && c.status === 'closed_full_cash') return false
       if (bank && c.bank !== bank) return false
       if (minP !== null && c.amountPaisa < minP) return false
       if (maxP !== null && c.amountPaisa > maxP) return false
@@ -145,18 +131,6 @@ export default function Dashboard({
           Dashboard
         </Typography.Title>
         <div className="flex items-center gap-2">
-          <div className={isTable ? 'hidden' : 'hidden lg:block'} data-testid="layout-toggle">
-            <Segmented<Layout>
-              aria-label="Card layout"
-              disabled={editLocked}
-              value={layout}
-              onChange={setLayout}
-              options={[
-                { value: 'list', icon: <UnorderedListOutlined />, label: <span className="sr-only">List</span> },
-                { value: 'grid', icon: <AppstoreOutlined />, label: <span className="sr-only">Grid</span> },
-              ]}
-            />
-          </div>
           {role === 'admin' && onImport && (
             <>
               <Button size="large" icon={<FileExcelOutlined style={{ color: '#2f7d4f' }} />} onClick={() => fileInput.current?.click()} data-testid="import-excel" aria-label="Import from Excel file" title="Import from Excel">
@@ -231,6 +205,7 @@ export default function Dashboard({
             onChange={(e) => setQ(e.target.value)}
             onSearch={setQ}
           />
+          <ViewModeSwitch value={mode} onChange={setMode} disabled={editLocked} />
         </div>
       </div>
 
@@ -284,7 +259,26 @@ export default function Dashboard({
             </div>
             {(badAmt(minAmt) || badAmt(maxAmt)) && <span className="text-xs text-red">Enter a number like 25,000 or 1500.50</span>}
             {minP !== null && maxP !== null && minP > maxP && <span className="text-xs text-red">Min is above max: nothing will match</span>}
+            <AmountSlider
+              maxPaisa={maxAmountPaisa}
+              min={minP}
+              max={maxP}
+              onChange={(lo, hi) => {
+                setMinAmt(lo)
+                setMaxAmt(hi)
+              }}
+            />
           </div>
+          <label className="flex items-center justify-between gap-3 text-sm">
+            <span className="inline-flex items-center gap-2">
+              {STATUS_ICONS.closed_full_cash}
+              <span>
+                Hide paid in full
+                <span className="block text-xs text-muted">This month and All views</span>
+              </span>
+            </span>
+            <Switch checked={hidePaid} onChange={setHidePaid} aria-label="Hide paid in full" />
+          </label>
           <div className="mt-2 flex justify-between gap-2">
             <Button
               onClick={() => {
@@ -292,6 +286,7 @@ export default function Dashboard({
                 setBank(undefined)
                 setMinAmt('')
                 setMaxAmt('')
+                setHidePaid(false)
               }}
             >
               Clear all
@@ -316,10 +311,10 @@ export default function Dashboard({
         />
       ) : loading && all.length === 0 ? (
         <Spin className="!block !my-8" />
-      ) : isTable ? (
+      ) : mode === 'table' ? (
         <ChequeTable
           cheques={rows}
-          emptyText={range === 'all' ? 'No cheques match' : undefined}
+          emptyText={range === 'month' && activeFilters === 0 && !needle ? undefined : 'No cheques match'}
           showAgent
           onDelete={role === 'admin' ? (c) => confirmDeleteCheque(c, () => void load()) : undefined}
           moveFor={moveSpec}

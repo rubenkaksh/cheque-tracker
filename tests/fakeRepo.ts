@@ -1,4 +1,4 @@
-import { addDays, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Party, type Remark } from '../src/data/chequeRepo'
+import { addDays, addMonths, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Party, type Remark } from '../src/data/chequeRepo'
 import { ALLOWED_ROWS, multiHopPaths, transitionsFor } from '../src/data/transitions'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { nextBankColor } from '../src/lib/bankColors'
@@ -64,7 +64,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
     async recordReceipt(i) {
       const c = rows.find((r) => r.id === i.chequeId)
       if (!c) throw new Error('cheque not found')
-      if (!['deposited', 'bounced', 'partial_cash'].includes(c.status)) throw new Error('receipts are only accepted on deposited, bounced or partial_cash cheques')
+      if (!['with_agent', 'deposited', 'bounced', 'partial_cash'].includes(c.status)) throw new Error('receipts are only accepted on with_agent, deposited, bounced or partial_cash cheques')
       const before = c.status
       const bal = await this.getBalance(i.chequeId)
       if (i.amountPaisa <= 0n || i.amountPaisa > bal) throw new Error('receipt amount exceeds the outstanding balance')
@@ -93,10 +93,11 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       if (!c) throw new Error('cheque not found')
       if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
       if (!moves[c.status].includes(to)) throw new Error(`Illegal transition ${c.status} -> ${to}`)
-      if (to === 'partial_cash' || (to === 'closed_full_cash' && !['deposited', 'enquiry', 'redeposit'].includes(c.status))) {
+      if (to === 'partial_cash' || (to === 'closed_full_cash' && !['with_agent', 'deposited', 'enquiry', 'redeposit'].includes(c.status))) {
         throw new Error(`use record_receipt to move a cheque to ${to}`)
       }
       if (to === 'with_agent' && !c.agentId) throw new Error('assign an agent before moving the cheque to with_agent')
+      if (to === 'closed_full_cash' && c.status === 'with_agent' && c.maturityDate > today) throw new Error('cannot mark full before the cheque date')
       const from = c.status
       c.status = to
       c.version += 1
@@ -131,6 +132,54 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       c.status = to
       c.version += 1
     },
+    async returnCheque(id, version, note) {
+      const c = rows.find((r) => r.id === id)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      if (!['with_agent', 'bounced', 'partial_cash'].includes(c.status)) throw new Error(`a ${c.status} cheque cannot be returned`)
+      if (!c.agentId) throw new Error('no agent holds this cheque')
+      const from = c.status
+      if (c.status === 'with_agent') c.status = 'in_office'
+      c.agentId = undefined
+      c.agent = undefined
+      c.version += 1
+      events.unshift({ id: `e${events.length + 1}`, chequeId: id, at: new Date().toISOString(), kind: 'returned', from, to: c.status, note: note ?? '', actor: 'Test User' })
+    },
+    async postponeCheque(id, version, newDate, note) {
+      const c = rows.find((r) => r.id === id)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      if (c.status !== 'with_agent') throw new Error(`a ${c.status} cheque cannot be postponed`)
+      const written = c.originalMaturityDate ?? c.maturityDate
+      if (newDate <= today) throw new Error('the new date must be after today')
+      if (newDate < written || newDate > addMonths(written, 6)) throw new Error('the new date is outside the bank limit')
+      const from = c.maturityDate
+      c.originalMaturityDate = written
+      c.maturityDate = newDate
+      c.nextActionDate = newDate
+      c.version += 1
+      events.unshift({ id: `e${events.length + 1}`, chequeId: id, at: new Date().toISOString(), kind: 'postponed', from: c.status, to: c.status, note: note ?? '', actor: 'Test User', dates: { from, to: newDate } })
+    },
+    async partPaidNewCheque(i) {
+      const c = rows.find((r) => r.id === i.chequeId)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== i.version) throw new Error('This cheque was changed by someone else, reload')
+      if (!['bounced', 'partial_cash'].includes(c.status)) throw new Error(`Illegal transition ${c.status} -> replaced`)
+      const bal = await this.getBalance(c.id)
+      if (c.status === 'bounced' && i.amountPaisa <= 0n) throw new Error('enter the amount paid now')
+      if (i.amountPaisa >= bal) throw new Error('the amount paid now must be less than the balance')
+      if (i.amountPaisa > 0n) receipts.push({ chequeId: c.id, amountPaisa: i.amountPaisa })
+      const bank = banks.find((b) => b.id === i.newBankId)?.name ?? c.bank
+      const next: Cheque = {
+        ...c, id: `fake-${rows.length + 1}`, bank, chequeNoNorm: i.newChequeNo, amountPaisa: bal - i.amountPaisa,
+        receivedDate: today, maturityDate: i.newMaturityDate, originalMaturityDate: undefined,
+        status: c.agentId ? 'with_agent' : 'in_office', version: 1,
+      }
+      c.status = 'replaced'
+      c.version += 1
+      rows.push(next)
+      return `CH-${rows.length}`
+    },
     async replaceCheque(id, version, newChequeNo) {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
@@ -160,6 +209,18 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const b = banks.find((x) => x.id === id)
       if (!b) throw new Error('bank not found')
       b.active = active
+    },
+    async deleteBank(id) {
+      const i = banks.findIndex((x) => x.id === id)
+      if (i < 0) throw new Error('bank not found')
+      if (rows.some((r) => r.bank === banks[i].name)) throw new Error('Cheques, deleted ones included, still use this bank. Switch it off instead.')
+      banks.splice(i, 1)
+    },
+    async deleteParty(id) {
+      const i = parties.findIndex((x) => x.id === id)
+      if (i < 0) throw new Error('party not found')
+      if (rows.some((r) => r.party === parties[i].name)) throw new Error('party has cheques and cannot be deleted')
+      parties.splice(i, 1)
     },
     async addParty(i) {
       if (parties.some((p) => normaliseName(p.name) === normaliseName(i.name))) {

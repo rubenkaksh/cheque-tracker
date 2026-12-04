@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Select, Switch, Table } from 'antd'
-import { listBanks, setBankActive, updateBank, type Bank, type BankKind } from '../data/chequeRepo'
+import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { confirmDeleteUnused } from './confirmDelete'
+import { deleteBank, listBanks, setBankActive, updateBank, type Bank, type BankKind } from '../data/chequeRepo'
 import { BANK_PALETTE, bankColor } from '../lib/bankColors'
 import BankKindIcon from './cheque/BankKindIcon'
 import Popup from './Popup'
@@ -168,9 +170,27 @@ export default function BanksPage() {
             title: '',
             key: 'edit',
             render: (_: unknown, b) => (
-              <Button size="small" aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)}>
-                Edit
-              </Button>
+              <div className="flex justify-end gap-1">
+                <Button size="small" icon={<EditOutlined />} aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)}>
+                  Edit
+                </Button>
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={`Delete ${b.name}`}
+                  onClick={() =>
+                    void confirmDeleteUnused({
+                      kind: 'bank',
+                      name: b.name,
+                      instead: 'Switch it off instead: it then stops appearing for new cheques.',
+                      remove: () => deleteBank(b.id),
+                      onDone: () => void reload(),
+                    })
+                  }
+                />
+              </div>
             ),
           },
         ]}

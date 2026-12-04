@@ -2,13 +2,17 @@ import { useState, type ReactNode } from 'react'
 import { Button, Form, Input, message } from 'antd'
 import { moveChequePath, transitionCheque, type Cheque, type MoveOpts } from '../data/chequeRepo'
 import { addDays } from '../data/chequeRepo'
-import { labelFor, type ChequeStatus } from '../data/transitions'
+import type { ChequeStatus } from '../data/transitions'
+import { useAuth } from '../lib/auth'
 import { todayKathmandu } from '../lib/bsdate'
+import AgentActions, { actionTitle, type FormAction } from './AgentActions'
 import AssignAgentPanel from './AssignAgentPanel'
 import BsDateField from './BsDateField'
 import Popup from './Popup'
 import RecordCashModal from './RecordCashModal'
 import StatusWheel from './StatusWheel'
+import { isAction, menuEntries, type MenuKey } from './menu'
+import { useStatusLabel } from './useStatusLabel'
 
 /** What the current role may do with one cheque: direct moves and the multi-hop paths (transitions.ts). */
 export interface MoveSpec {
@@ -44,8 +48,9 @@ export function moveOptions(spec: MoveSpec): MoveOption[] {
 
 type Step =
   | { kind: 'wheel' }
-  | { kind: 'cash' }
-  | { kind: 'handover' }
+  | { kind: 'cash'; full: boolean }
+  | { kind: 'handover'; move: boolean }
+  | { kind: 'action'; action: FormAction }
   | { kind: 'details'; to: ChequeStatus }
 
 /** Targets that ask for a note (and, for a bounce, the follow-up date) before moving. */
@@ -72,7 +77,9 @@ export default function MoveHost({ cheque, spec, origin, drag, token, onFinished
   const [step, setStep] = useState<Step>({ kind: 'wheel' })
   const [saving, setSaving] = useState(false)
   const [form] = Form.useForm<{ note?: string; followUp?: string | null }>()
-  const options = moveOptions(spec)
+  const { role } = useAuth()
+  const labelFor = useStatusLabel()
+  const entries = menuEntries(cheque, role, spec)
 
   async function exec(to: ChequeStatus, opts?: MoveOpts) {
     setSaving(true)
@@ -89,24 +96,28 @@ export default function MoveHost({ cheque, spec, origin, drag, token, onFinished
     }
   }
 
-  function pick(to: ChequeStatus) {
-    if (to === 'with_agent') return setStep({ kind: 'handover' })
-    if (to === 'partial_cash' || (to === 'closed_full_cash' && RECEIPT_STAGE.includes(cheque.status))) {
-      return setStep({ kind: 'cash' })
+  function pick(to: MenuKey) {
+    if (isAction(to)) {
+      return setStep(to === 'handover' ? { kind: 'handover', move: false } : { kind: 'action', action: to })
     }
-    if (ASKS_DETAILS.includes(to)) return setStep({ kind: 'details', to })
+    if (to === 'with_agent') return setStep({ kind: 'handover', move: true })
+    if (to === 'partial_cash') return setStep({ kind: 'cash', full: false })
+    if (to === 'closed_full_cash' && RECEIPT_STAGE.includes(cheque.status)) return setStep({ kind: 'cash', full: true })
+    // a New cheque marked Full takes no amount, only an optional note
+    const fullFromNew = to === 'closed_full_cash' && cheque.status === 'with_agent' && spec.allowedTo.includes(to)
+    if (fullFromNew || ASKS_DETAILS.includes(to)) return setStep({ kind: 'details', to })
     void exec(to)
   }
 
-  const via: Partial<Record<ChequeStatus, ChequeStatus[]>> = {}
-  for (const o of options) if (o.via?.length) via[o.status] = o.via
+  const via: Partial<Record<MenuKey, ChequeStatus[]>> = {}
+  for (const o of entries) if (o.via?.length) via[o.key] = o.via
 
   const detailsTo = step.kind === 'details' ? step.to : null
   return (
     <>
       {step.kind === 'wheel' && (
         <StatusWheel
-          options={options.map((o) => o.status)}
+          options={entries.map((o) => o.key)}
           via={via}
           origin={origin}
           dragFromStart={drag}
@@ -116,9 +127,26 @@ export default function MoveHost({ cheque, spec, origin, drag, token, onFinished
         />
       )}
       <Popup title="Hand to agent" open={step.kind === 'handover'} onClose={() => onFinished(false)}>
-        <AssignAgentPanel cheque={cheque} moveTo="with_agent" onDone={() => onFinished(true)} />
+        <AssignAgentPanel
+          cheque={cheque}
+          moveTo={step.kind === 'handover' && step.move ? 'with_agent' : undefined}
+          onDone={() => onFinished(true)}
+        />
       </Popup>
-      <RecordCashModal cheque={cheque} open={step.kind === 'cash'} onClose={() => onFinished(false)} onDone={() => onFinished(true)} />
+      <Popup
+        title={step.kind === 'action' ? actionTitle(step.action) : ''}
+        open={step.kind === 'action'}
+        onClose={() => onFinished(false)}
+      >
+        {step.kind === 'action' && <AgentActions cheque={cheque} action={step.action} onDone={() => onFinished(true)} />}
+      </Popup>
+      <RecordCashModal
+        cheque={cheque}
+        full={step.kind === 'cash' && step.full}
+        open={step.kind === 'cash'}
+        onClose={() => onFinished(false)}
+        onDone={() => onFinished(true)}
+      />
       <Popup
         title={detailsTo ? `Move to ${labelFor(detailsTo)}` : ''}
         open={detailsTo !== null}

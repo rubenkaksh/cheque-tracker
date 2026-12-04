@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Tag } from 'antd'
-import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, TableOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Switch, Tag } from 'antd'
+import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, ScheduleOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
 import {
   listAgents,
   listAllowedTransitions,
@@ -10,7 +10,7 @@ import {
   type AllowedTransition,
   type Cheque,
 } from '../data/chequeRepo'
-import { isTerminal, multiHopPaths, type ChequeStatus } from '../data/transitions'
+import { isTerminal, multiHopPaths, visibleRows, type ChequeStatus } from '../data/transitions'
 import { useAuth } from '../lib/auth'
 import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
@@ -22,6 +22,9 @@ import ChequeWidget from './ChequeWidget'
 import Popup from './Popup'
 import QuickAddAgent from './QuickAddAgent'
 import { agentMissing, isWithAgent } from './custody'
+import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
+import { STATUS_ICONS } from './statusIcons'
+import { useHidePaid } from '../lib/useStored'
 
 export { isWithAgent } from './custody'
 
@@ -36,8 +39,8 @@ interface AgentRow extends Agent {
 }
 
 /**
- * Owner 2026-12-01: agents as chips; picking one shows that agent's cheques,
- * as cards (what they hold now, daily work) or as a table (this month's cheques).
+ * Owner 2026-12-01: agents as chips; picking one shows that agent's cheques.
+ * Owner 2026-12-03: every tab as cards (list or grid) or as a table.
  * Removing an agent deactivates them (history keeps their name); restore brings them back.
  */
 export default function AgentsPage() {
@@ -52,6 +55,8 @@ export default function AgentsPage() {
   const [adding, setAdding] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [view, setView] = useState<View>('today')
+  const { mode, layout, setMode } = useViewMode('agents', view, view !== 'today', 'grid')
+  const [hidePaid, setHidePaid] = useHidePaid()
 
   const reload = useCallback(async () => {
     try {
@@ -107,15 +112,64 @@ export default function AgentsPage() {
   const isAll = picked === ALL || (picked === null && active.length > 0)
   const current = isAll ? undefined : active.find((r) => r.id === picked) ?? active[0]
   const inMonth = (c: Cheque) => c.maturityDate >= month.startAd && c.maturityDate <= month.endAd
-  // Owner 2026-12-03: the table views are This month and All (every date)
-  const tableRows = cheques.filter(
-    (c) => (isAll ? !!c.agentId : !!current && c.agentId === current.id) && (view === 'all' || inMonth(c)),
-  )
+  // Owner 2026-12-03: This month and All (every date) may hide cheques already paid in full
+  const rangeRows = cheques
+    .filter(
+      (c) =>
+        (isAll ? !!c.agentId : !!current && c.agentId === current.id) &&
+        (view === 'all' || inMonth(c)) &&
+        !(hidePaid && c.status === 'closed_full_cash'),
+    )
+    .sort(byMaturity)
 
   const movesFor = (from: ChequeStatus): ChequeStatus[] =>
-    allowed.filter((a) => a.role === role && a.from === from).map((a) => a.to)
+    visibleRows(allowed).filter((a) => a.role === role && a.from === from).map((a) => a.to)
   const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
   const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
+
+  /** One tab's cheques, as cards or as a table. This month and All carry a caption above. */
+  function listing(list: Cheque[], opts: { testId: string; emptyText: string; showAgent: boolean; canDelete: boolean; caption?: string }) {
+    if (mode !== 'table' && !opts.caption && list.length === 0) return <Empty description={opts.emptyText} />
+    return (
+      <div data-testid={opts.testId}>
+        {opts.caption && (
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            <span>{opts.caption}</span>
+            <label className="inline-flex items-center gap-1.5">
+              {STATUS_ICONS.closed_full_cash}
+              Hide paid in full
+              <Switch size="small" checked={hidePaid} onChange={setHidePaid} aria-label="Hide paid in full" />
+            </label>
+          </div>
+        )}
+        {mode === 'table' ? (
+          <ChequeTable
+            emptyText={opts.emptyText}
+            cheques={list}
+            showAgent={opts.showAgent}
+            onDelete={opts.canDelete ? (c) => confirmDeleteCheque(c, () => void reload()) : undefined}
+            moveFor={moveSpec}
+            onChanged={() => void reload()}
+          />
+        ) : list.length === 0 ? (
+          <Empty description={opts.emptyText} />
+        ) : (
+          <div className={`grid grid-cols-1 gap-3 ${layout === 'grid' ? 'lg:grid-cols-2' : ''}`} data-testid="agent-cards" data-layout={layout}>
+            {list.map((c) => (
+              <ChequeWidget
+                key={c.id}
+                cheque={c}
+                overdue={isOverdue(c, today)}
+                allowedTo={movesFor(c.status)}
+                pathTo={pathsFor(c.status)}
+                onChanged={() => void reload()}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   async function setActive(a: Agent, on: boolean) {
     setError(null)
@@ -160,7 +214,7 @@ export default function AgentsPage() {
                   </li>
                 ))}
               </ul>
-              <div className="mt-1 text-xs">On the dashboard, swipe the card left and choose Hand to agent.</div>
+              <div className="mt-1 text-xs">On the dashboard, swipe the card left, choose Edit and tap the agent line.</div>
             </>
           }
         />
@@ -224,37 +278,21 @@ export default function AgentsPage() {
                 {active.length === 1 ? '' : 's'} hold {totalCount}
               </div>
             </div>
-            <ViewSwitch value={view} onChange={setView} />
+            <div className="flex flex-wrap items-center gap-2">
+              <RangeSwitch value={view} onChange={setView} />
+              <ViewModeSwitch value={mode} onChange={setMode} />
+            </div>
           </div>
           {view === 'today' ? (
-            allDue.length === 0 ? (
-              <Empty description="Nothing needs action today" />
-            ) : (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="today-all">
-                {allDue.map((c) => (
-                  <ChequeWidget
-                    key={c.id}
-                    cheque={c}
-                    overdue={isOverdue(c, today)}
-                    allowedTo={movesFor(c.status)}
-                    pathTo={pathsFor(c.status)}
-                    onChanged={() => void reload()}
-                  />
-                ))}
-              </div>
-            )
+            listing(allDue, { testId: 'today-all', emptyText: 'Nothing needs action today', showAgent: true, canDelete: true })
           ) : (
-            <div data-testid={`${view}-all`}>
-              <div className="mb-2 text-xs text-muted">{view === 'all' ? "All agents' cheques, every date" : `Agents' cheques maturing in ${month.label}`}</div>
-              <ChequeTable
-                emptyText={view === 'all' ? 'No cheques yet' : undefined}
-                cheques={tableRows}
-                showAgent
-                onDelete={(c) => confirmDeleteCheque(c, () => void reload())}
-                moveFor={moveSpec}
-                onChanged={() => void reload()}
-              />
-            </div>
+            listing(rangeRows, {
+              testId: `${view}-all`,
+              caption: view === 'all' ? "All agents' cheques, every date" : `Agents' cheques maturing in ${month.label}`,
+              emptyText: view === 'all' ? 'No cheques to show' : 'No cheques this month',
+              showAgent: true,
+              canDelete: true,
+            })
           )}
         </section>
       )}
@@ -269,8 +307,9 @@ export default function AgentsPage() {
                 {current.held.length}
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <ViewSwitch value={view} onChange={setView} />
+            <div className="flex flex-wrap items-center gap-2">
+              <RangeSwitch value={view} onChange={setView} />
+              <ViewModeSwitch value={mode} onChange={setMode} />
               {current.id !== selfId && (
                 <Popconfirm
                   title={`Remove ${current.name}?`}
@@ -291,33 +330,15 @@ export default function AgentsPage() {
             </div>
           </div>
           {view === 'today' ? (
-            current.due.length === 0 ? (
-              <Empty description={`Nothing needs action today for ${current.name}`} />
-            ) : (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid={`today-${current.id}`}>
-                {current.due.map((c) => (
-                  <ChequeWidget
-                    key={c.id}
-                    cheque={c}
-                    overdue={isOverdue(c, today)}
-                    allowedTo={movesFor(c.status)}
-                    pathTo={pathsFor(c.status)}
-                    onChanged={() => void reload()}
-                  />
-                ))}
-              </div>
-            )
+            listing(current.due, { testId: `today-${current.id}`, emptyText: `Nothing needs action today for ${current.name}`, showAgent: false, canDelete: false })
           ) : (
-            <div data-testid={`${view}-${current.id}`}>
-              <div className="mb-2 text-xs text-muted">{view === 'all' ? 'All cheques, every date' : `Cheques maturing in ${month.label}`}</div>
-              <ChequeTable
-                emptyText={view === 'all' ? 'No cheques yet' : undefined}
-                cheques={tableRows}
-                showAgent={false}
-                moveFor={moveSpec}
-                onChanged={() => void reload()}
-              />
-            </div>
+            listing(rangeRows, {
+              testId: `${view}-${current.id}`,
+              caption: view === 'all' ? 'All cheques, every date' : `Cheques maturing in ${month.label}`,
+              emptyText: view === 'all' ? 'No cheques to show' : 'No cheques this month',
+              showAgent: false,
+              canDelete: false,
+            })
           )}
         </section>
       )}
@@ -351,15 +372,15 @@ export default function AgentsPage() {
   )
 }
 
-function ViewSwitch({ value, onChange }: { value: View; onChange: (v: View) => void }) {
+function RangeSwitch({ value, onChange }: { value: View; onChange: (v: View) => void }) {
   return (
     <Segmented<View>
-      aria-label="Agent view"
+      aria-label="Agent range"
       value={value}
       onChange={onChange}
       options={[
         { value: 'today', icon: <CreditCardOutlined />, label: 'Today' },
-        { value: 'month', icon: <TableOutlined />, label: 'This month' },
+        { value: 'month', icon: <ScheduleOutlined />, label: 'This month' },
         { value: 'all', icon: <ProfileOutlined />, label: 'All' },
       ]}
     />
