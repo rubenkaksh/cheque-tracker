@@ -122,9 +122,9 @@ select lives_ok(
     $$ select public.add_remark('e1000000-0000-0000-0000-0000000000a4'::uuid, 'Party promised cash next week') $$,
     'agent logs a follow-up remark on the bounced cheque'
 );
-select throws_ok(
+select lives_ok(
     $$ select public.transition_cheque('e1000000-0000-0000-0000-0000000000a5'::uuid, 'closed_full_cash', 1) $$,
-    'P0001', null, 'agent cannot close a cheque that was never deposited'
+    'agent marks a matured New cheque paid in full (0018)'
 );
 
 select * from finish();

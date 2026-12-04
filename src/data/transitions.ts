@@ -43,7 +43,7 @@ export const DEFAULT_STATUS: ChequeStatus = 'in_office'
 
 export type Role = 'admin' | 'agent'
 
-/** Same rows as public.allowed_transitions (migration 0015). */
+/** Same rows as public.allowed_transitions (migrations 0015 + 0018). */
 export const ALLOWED_ROWS: { from: ChequeStatus; to: ChequeStatus; role: Role }[] = (
   [
     ['with_agent', 'in_office', 'admin'],
@@ -77,15 +77,34 @@ export const ALLOWED_ROWS: { from: ChequeStatus; to: ChequeStatus; role: Role }[
     ['bounced', 'partial_cash', 'agent'],
     ['bounced', 'closed_full_cash', 'agent'],
     ['partial_cash', 'closed_full_cash', 'agent'],
+    // 0018 (owner drawing 2026-12-04), hidden until VITE_AGENT_DRAWING=on: see visibleRows
+    ['with_agent', 'partial_cash', 'agent'],
+    ['with_agent', 'closed_full_cash', 'agent'],
+    ['partial_cash', 'replaced', 'agent'],
+    ['with_agent', 'partial_cash', 'admin'],
+    ['with_agent', 'closed_full_cash', 'admin'],
   ] as [ChequeStatus, ChequeStatus, Role][]
 ).map(([from, to, role]) => ({ from, to, role }))
 
 type Row = { from: ChequeStatus; to: ChequeStatus; role: Role }
 
+/** The moves of migration 0018 are shown only when the app is built for a database that has it. */
+export const agentDrawingOn = (): boolean => import.meta.env.VITE_AGENT_DRAWING === 'on'
+
+function needs0018(r: Row): boolean {
+  if (r.from === 'with_agent') return r.to === 'partial_cash' || r.to === 'closed_full_cash'
+  return r.role === 'agent' && r.from === 'partial_cash' && r.to === 'replaced'
+}
+
+/** allowed_transitions rows as the app may offer them: without the 0018 rows while the flag is off. */
+export function visibleRows<T extends Row>(rows: T[]): T[] {
+  return agentDrawingOn() ? rows : rows.filter((r) => !needs0018(r))
+}
+
 /** Allowed target statuses for a role, keyed by current status. */
 export function transitionsFor(role: Role, rows: Row[] = ALLOWED_ROWS): Record<ChequeStatus, ChequeStatus[]> {
   const m = Object.fromEntries(ALL_STATUSES.map((s) => [s, [] as ChequeStatus[]])) as Record<ChequeStatus, ChequeStatus[]>
-  for (const r of rows) if (r.role === role && m[r.from]) m[r.from].push(r.to)
+  for (const r of visibleRows(rows)) if (r.role === role && m[r.from]) m[r.from].push(r.to)
   return m
 }
 
@@ -95,7 +114,7 @@ export const TRANSITIONS = transitionsFor('admin')
 /** Targets that never sit inside a multi-hop path: each needs its own action (receipt, replace, hand-over). */
 const NO_PATH_TARGETS: ChequeStatus[] = ['partial_cash', 'replaced', 'with_agent']
 /** closed_full_cash is a plain move only from these; elsewhere it is a receipt. Same rule as move_cheque_path. */
-const PLAIN_FULL_CASH_FROM: ChequeStatus[] = ['deposited', 'enquiry', 'redeposit']
+const PLAIN_FULL_CASH_FROM: ChequeStatus[] = ['with_agent', 'deposited', 'enquiry', 'redeposit']
 
 /**
  * Shortest allowed paths from `from` to every status reachable in more than one hop (mirror of the
@@ -187,6 +206,11 @@ const COLORS: Record<HistoryStatus, string> = {
 
 export function labelFor(status: HistoryStatus): string {
   return LABELS[status] ?? status
+}
+
+/** The name a role reads: to the agent holding it, a with_agent cheque is simply a new one. */
+export function labelForRole(status: HistoryStatus, role: Role | null | undefined): string {
+  return role === 'agent' && status === 'with_agent' ? 'New' : labelFor(status)
 }
 
 export function colorFor(status: HistoryStatus): string {

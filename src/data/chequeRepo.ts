@@ -1,7 +1,7 @@
 /** Supabase-backed cheque repository. Status changes only go through the transition_cheque RPC. */
 
 import { getSupabase } from '../lib/supabase'
-import type { ChequeStatus, HistoryStatus } from './transitions'
+import { agentDrawingOn, type ChequeStatus, type HistoryStatus } from './transitions'
 
 export interface Cheque {
   id: string
@@ -15,6 +15,8 @@ export interface Cheque {
   amountPaisa: bigint
   receivedDate: string
   maturityDate: string
+  /** The date written on the cheque, once a follow up has moved maturityDate (0018). */
+  originalMaturityDate?: string
   status: ChequeStatus
   agent?: string
   agentId?: string
@@ -40,7 +42,7 @@ export interface MoveOpts {
 }
 
 /** What a cheque_events row records, for the History list. */
-export type EventKind = 'move' | 'remark' | 'edited' | 'deleted' | 'receipt'
+export type EventKind = 'move' | 'remark' | 'edited' | 'deleted' | 'receipt' | 'returned' | 'postponed'
 
 /** One cheque_events row (append-only history). */
 export interface ChequeEvent {
@@ -55,6 +57,8 @@ export interface ChequeEvent {
   actor?: string
   /** Names of the fields an edit changed (kind 'edited'). */
   fields?: string[]
+  /** The cheque date before and after (kind 'postponed'). */
+  dates?: { from: string; to: string }
 }
 
 export type BankKind = 'bank' | 'saccos'
@@ -156,6 +160,21 @@ export interface NewReceipt {
   note?: string
 }
 
+/** Part paid now, the balance on a new cheque. */
+export interface PartPaidNewCheque {
+  chequeId: string
+  version: number
+  /** Paid now; 0 is allowed only on a part-paid cheque. */
+  amountPaisa: bigint
+  method: ReceiptMethod
+  receivedOn: string
+  newChequeNo: string
+  newMaturityDate: string
+  /** Defaults to the old cheque's bank. */
+  newBankId?: string
+  note?: string
+}
+
 /** One row of the allowed_transitions table (the DB is the source of truth). */
 export interface AllowedTransition {
   from: ChequeStatus
@@ -183,6 +202,10 @@ export interface ChequeRepo {
   listParties(): Promise<Party[]>
   addBank(input: NewBank): Promise<void>
   setBankActive(id: string, active: boolean): Promise<void>
+  /** Admin: deletes a bank for good. Refused while any cheque, deleted ones included, uses it. */
+  deleteBank(id: string): Promise<void>
+  /** Admin: deletes a party for good, same rule. Needs migration 20261203000016. */
+  deleteParty(id: string): Promise<void>
   /** Throws on a duplicate (normalised) name; returns the new party id. */
   addParty(input: NewParty): Promise<string>
   /** All rows of allowed_transitions (callers filter by their role). */
@@ -193,6 +216,12 @@ export interface ChequeRepo {
   getBalance(chequeId: string): Promise<bigint>
   /** Calls the replace_cheque RPC (admin only): old cheque -> replaced, new cheque for the balance. */
   replaceCheque(id: string, version: number, newChequeNo: string, note?: string): Promise<void>
+  /** return_cheque RPC: the agent gives the cheque back to the office. Needs migration 0018. */
+  returnCheque(id: string, version: number, note?: string): Promise<void>
+  /** postpone_cheque RPC: a New cheque gets a new date (AD ISO). Needs migration 0018. */
+  postponeCheque(id: string, version: number, newDate: string, note?: string): Promise<void>
+  /** part_paid_new_cheque RPC. Returns the new cheque's ref code. Needs migration 0018. */
+  partPaidNewCheque(input: PartPaidNewCheque): Promise<string>
   /** Admin only: update_cheque RPC (optimistic lock). Returns the new version. */
   updateCheque(id: string, version: number, patch: ChequePatch): Promise<number>
   /** Admin only: delete_cheque RPC (soft delete, optimistic lock). */
@@ -217,12 +246,20 @@ export function addDays(iso: string, days: number): string {
   return t.toISOString().slice(0, 10)
 }
 
+/** Same day n months on, clamped to the month's end (as Postgres does with interval months). */
+export function addMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const end = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, end))).toISOString().slice(0, 10)
+}
+
 interface Row {
   id: string
   cheque_no_norm: string
   amount_paisa: number | string
   received_date: string
   maturity_date: string
+  original_maturity_date?: string | null
   status: ChequeStatus
   note: string | null
   next_action_date: string | null
@@ -267,8 +304,8 @@ export function eventFromRow(
 ): ChequeEvent {
   const p = r.payload
   const kind: EventKind =
-    p && p.kind === 'remark'
-      ? 'remark'
+    p && (p.kind === 'remark' || p.kind === 'returned' || p.kind === 'postponed')
+      ? p.kind
       : p && 'deleted' in p
         ? 'deleted'
         : r.receipt_id
@@ -283,9 +320,11 @@ export function eventFromRow(
     kind,
     from: r.from_status,
     to: r.to_status,
-    note: r.note ?? '',
+    // return_cheque prefixes its note; the headline already says it
+    note: kind === 'returned' ? (r.note ?? '').replace(/^returned: ?/, '') : (r.note ?? ''),
     actor,
     fields,
+    dates: kind === 'postponed' ? { from: String(p!.from), to: String(p!.to) } : undefined,
   }
 }
 
@@ -295,7 +334,8 @@ export const supabaseRepo: ChequeRepo = {
     const { data, error } = await sb
       .from('cheques')
       .select(
-        'id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color, kind), parties(name)',
+        // original_maturity_date exists only after migration 0018: asking earlier would break the whole list
+        `id, cheque_no_norm, amount_paisa, received_date, maturity_date, status, note, next_action_date, version, agent_id, banks(name, color, kind), parties(name)${agentDrawingOn() ? ', original_maturity_date' : ''}`,
       )
       .order('maturity_date', { ascending: true })
     if (error) fail(error)
@@ -316,6 +356,7 @@ export const supabaseRepo: ChequeRepo = {
       amountPaisa: BigInt(r.amount_paisa),
       receivedDate: r.received_date,
       maturityDate: r.maturity_date,
+      originalMaturityDate: r.original_maturity_date ?? undefined,
       status: r.status,
       agent: r.agent_id ? (names.get(r.agent_id) ?? undefined) : undefined,
       agentId: r.agent_id ?? undefined,
@@ -414,6 +455,37 @@ export const supabaseRepo: ChequeRepo = {
     if (error) fail(error)
   },
 
+  async returnCheque(id, version, note) {
+    const { error } = await getSupabase().rpc('return_cheque', { cheque_id: id, expected_version: version, note: note ?? null })
+    if (error) fail(error)
+  },
+
+  async postponeCheque(id, version, newDate, note) {
+    const { error } = await getSupabase().rpc('postpone_cheque', {
+      cheque_id: id,
+      expected_version: version,
+      new_date: newDate,
+      note: note ?? null,
+    })
+    if (error) fail(error)
+  },
+
+  async partPaidNewCheque(i) {
+    const { data, error } = await getSupabase().rpc('part_paid_new_cheque', {
+      cheque_id: i.chequeId,
+      expected_version: i.version,
+      amount_paisa: i.amountPaisa.toString(),
+      method: i.method,
+      received_on: i.receivedOn,
+      new_cheque_no: i.newChequeNo,
+      new_maturity_date: i.newMaturityDate,
+      new_bank_id: i.newBankId ?? null,
+      note: i.note ?? null,
+    })
+    if (error) fail(error)
+    return String(data)
+  },
+
   async updateCheque(id, version, patch) {
     const { data, error } = await getSupabase().rpc('update_cheque', {
       cheque_id: id,
@@ -500,6 +572,20 @@ export const supabaseRepo: ChequeRepo = {
 
   async setBankActive(id, active) {
     const { error } = await getSupabase().from('banks').update({ active }).eq('id', id)
+    if (error) fail(error)
+  },
+
+  async deleteBank(id) {
+    const { data, error } = await getSupabase().from('banks').delete().eq('id', id).select('id')
+    // 23503: the cheques foreign key. Deleted cheques are hidden from the app but still count.
+    if (error?.code === '23503') throw new Error('Cheques, deleted ones included, still use this bank. Switch it off instead.')
+    if (error) fail(error)
+    // row level security turns a refused delete into "0 rows", not an error
+    if (!data?.length) throw new Error('Bank was not deleted: it is gone already, or you may not delete it')
+  },
+
+  async deleteParty(id) {
+    const { error } = await getSupabase().rpc('delete_party', { party_id: id })
     if (error) fail(error)
   },
 
@@ -624,12 +710,18 @@ export const listAgents = (includeInactive?: boolean) => active.listAgents(inclu
 export const listParties = () => active.listParties()
 export const addBank = (i: NewBank) => active.addBank(i)
 export const setBankActive = (id: string, a: boolean) => active.setBankActive(id, a)
+export const deleteBank = (id: string) => active.deleteBank(id)
+export const deleteParty = (id: string) => active.deleteParty(id)
 export const addParty = (i: NewParty) => active.addParty(i)
 export const listAllowedTransitions = () => active.listAllowedTransitions()
 export const recordReceipt = (i: NewReceipt) => active.recordReceipt(i)
 export const getBalance = (id: string) => active.getBalance(id)
 export const replaceCheque = (id: string, version: number, newChequeNo: string, note?: string) =>
   active.replaceCheque(id, version, newChequeNo, note)
+export const returnCheque = (id: string, version: number, note?: string) => active.returnCheque(id, version, note)
+export const postponeCheque = (id: string, version: number, newDate: string, note?: string) =>
+  active.postponeCheque(id, version, newDate, note)
+export const partPaidNewCheque = (i: PartPaidNewCheque) => active.partPaidNewCheque(i)
 export const updateCheque = (id: string, version: number, patch: ChequePatch) =>
   active.updateCheque(id, version, patch)
 export const deleteCheque = (id: string, version: number) => active.deleteCheque(id, version)

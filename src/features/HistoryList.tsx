@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { DeleteOutlined, DollarOutlined, EditOutlined, InboxOutlined, MessageOutlined } from '@ant-design/icons'
 import { Empty, Spin, Tag } from 'antd'
 import { listEvents, type ChequeEvent } from '../data/chequeRepo'
-import { colorFor, labelFor, type HistoryStatus } from '../data/transitions'
+import { colorFor, type HistoryStatus } from '../data/transitions'
 import { formatAdAsBs } from '../lib/bsdate'
 import { iconFor } from './statusIcons'
+import { ACTION_META } from './menu'
+import { useStatusLabel } from './useStatusLabel'
 
 const FIELD_NAMES: Record<string, string> = {
   bank_id: 'bank',
@@ -18,6 +20,7 @@ const FIELD_NAMES: Record<string, string> = {
 }
 
 function StatusTag({ s }: { s: HistoryStatus }) {
+  const labelFor = useStatusLabel()
   return (
     <Tag color={colorFor(s)} icon={iconFor(s)} className="!m-0">
       {labelFor(s)}
@@ -47,6 +50,20 @@ function Headline({ e }: { e: ChequeEvent }) {
         <span className="font-medium text-red-700">
           <DeleteOutlined aria-hidden className="mr-1.5" />
           Deleted
+        </span>
+      )
+    case 'returned':
+      return (
+        <span className="font-medium">
+          <span aria-hidden className="mr-1.5">{ACTION_META.return.icon}</span>
+          Returned to office by {e.actor ?? 'System'}
+        </span>
+      )
+    case 'postponed':
+      return (
+        <span className="font-medium">
+          <span aria-hidden className="mr-1.5">{ACTION_META.followup.icon}</span>
+          Date moved from {formatAdAsBs(e.dates!.from)} to {formatAdAsBs(e.dates!.to)}
         </span>
       )
     case 'receipt':

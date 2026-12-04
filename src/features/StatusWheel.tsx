@@ -1,22 +1,23 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Tag } from 'antd'
-import { colorFor, isTerminal, labelFor, type ChequeStatus } from '../data/transitions'
+import type { ChequeStatus } from '../data/transitions'
 import { animateSpring, SPRINGS, THROW, VelocityTracker } from '../lib/spring'
-import { STATUS_ICONS } from './statusIcons'
+import { useAuth } from '../lib/auth'
+import { lookOf, type MenuKey } from './menu'
 
-interface Props {
-  /** Statuses to offer, in order: the first ones sit above the cheque. */
-  options: ChequeStatus[]
+interface Props<K extends MenuKey> {
+  /** Statuses and actions to offer, in order: the first ones sit above the cheque. */
+  options: K[]
   /** The statuses a multi-hop move passes through, shown under the target as "via" with their icons. */
-  via?: Partial<Record<ChequeStatus, ChequeStatus[]>>
+  via?: Partial<Record<MenuKey, ChequeStatus[]>>
   /** Where the press happened (viewport px); null centres the menu. */
   origin: { x: number; y: number } | null
   /** True when the finger that long-pressed is still down and keeps dragging. */
   dragFromStart: boolean
   /** The small cheque the user throws. */
   token: ReactNode
-  onPick: (status: ChequeStatus) => void
+  onPick: (key: K) => void
   onClose: () => void
 }
 
@@ -43,7 +44,9 @@ type Pt = { x: number; y: number }
  * it toward one; a miss springs back home. Final statuses (closed, replaced, ...) ask for a confirm tap
  * first. Tapping a status also picks it.
  */
-export default function StatusWheel({ options, via, origin, dragFromStart, token, onPick, onClose }: Props) {
+export default function StatusWheel<K extends MenuKey>({ options, via, origin, dragFromStart, token, onPick, onClose }: Props<K>) {
+  const { role } = useAuth()
+  const look = (k: MenuKey) => lookOf(k, role)
   const [offset, setOffset] = useState<Pt>({ x: 0, y: 0 })
   const [aim, setAim] = useState<number | null>(null)
   const [shown, setShown] = useState(false)
@@ -142,7 +145,7 @@ export default function StatusWheel({ options, via, origin, dragFromStart, token
   /** Final statuses get a confirm tap; the rest are picked at once. */
   function choose(i: number) {
     const s = optionsRef.current[i]
-    if (isTerminal(s)) {
+    if (look(s).final) {
       busy.current = true
       setAim(i)
       setConfirm(i)
@@ -250,14 +253,16 @@ export default function StatusWheel({ options, via, origin, dragFromStart, token
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [n])
 
-  const chip = (s: ChequeStatus, i: number) => {
+  const chip = (s: MenuKey, i: number) => {
     const on = aim === i
+    const { label, icon, color } = look(s)
+    const steps = via?.[s] ?? []
     return (
       <button
         key={s}
         type="button"
         role="menuitem"
-        aria-label={via?.[s]?.length ? `${labelFor(s)}, via ${via[s].map(labelFor).join(' → ')}` : labelFor(s)}
+        aria-label={steps.length ? `${label}, via ${steps.map((v) => look(v).label).join(' → ')}` : label}
         ref={(el) => {
           chips.current[i] = el
         }}
@@ -267,21 +272,21 @@ export default function StatusWheel({ options, via, origin, dragFromStart, token
         style={{ width: (width - (cols - 1) * GAP) / cols }}
       >
         <Tag
-          color={colorFor(s)}
+          color={color}
           className={`!m-0 !flex !min-h-14 !w-full !flex-col !items-center !justify-center !whitespace-normal !rounded-2xl !px-2 !py-2 !text-center shadow-card ${on ? '!ring-4 !ring-white' : ''}`}
         >
           <span className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight">
-            {STATUS_ICONS[s]}
-            {labelFor(s)}
+            {icon}
+            {label}
           </span>
-          {!!via?.[s]?.length && (
+          {steps.length > 0 && (
             <span className="mt-1 flex flex-wrap items-center justify-center gap-x-1 text-[11px] font-normal leading-snug opacity-80">
               via
-              {via[s].map((step, k) => (
+              {steps.map((step, k) => (
                 <span key={step} className="inline-flex items-center gap-0.5 whitespace-nowrap">
                   {k > 0 && <span className="mr-0.5">→</span>}
-                  {STATUS_ICONS[step]}
-                  {labelFor(step)}
+                  {look(step).icon}
+                  {look(step).label}
                 </span>
               ))}
             </span>
@@ -349,12 +354,12 @@ export default function StatusWheel({ options, via, origin, dragFromStart, token
         <div
           data-testid="wheel-confirm"
           role="alertdialog"
-          aria-label={`Move to ${labelFor(options[confirm])}?`}
+          aria-label={`Move to ${look(options[confirm]).label}?`}
           className="absolute inset-x-4 bottom-8 z-20 mx-auto flex max-w-sm items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-card"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <span className="text-sm font-semibold text-ink">
-            Move to {labelFor(options[confirm])}? This is final.
+            Move to {look(options[confirm]).label}? This is final.
           </span>
           <span className="flex gap-2">
             <button type="button" className="rounded-lg px-3 py-1.5 text-sm text-muted" onClick={cancelConfirm}>

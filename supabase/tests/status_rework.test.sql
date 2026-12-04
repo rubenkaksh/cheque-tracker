@@ -14,10 +14,12 @@ select plan(22);
 
 insert into auth.users (id, aud, role, email) values
     ('ad000000-0000-0000-0000-0000000000a1', 'authenticated', 'authenticated', 'sr-admin@test.invalid'),
-    ('a0000000-0000-0000-0000-0000000000a2', 'authenticated', 'authenticated', 'sr-agent@test.invalid');
+    ('a0000000-0000-0000-0000-0000000000a2', 'authenticated', 'authenticated', 'sr-agent@test.invalid'),
+    ('a0000000-0000-0000-0000-0000000000a3', 'authenticated', 'authenticated', 'sr-agent2@test.invalid');
 insert into public.profiles (id, full_name, role, active) values
     ('ad000000-0000-0000-0000-0000000000a1', 'SR Admin', 'admin', true),
-    ('a0000000-0000-0000-0000-0000000000a2', 'SR Agent', 'agent', true);
+    ('a0000000-0000-0000-0000-0000000000a2', 'SR Agent', 'agent', true),
+    ('a0000000-0000-0000-0000-0000000000a3', 'SR Agent Two', 'agent', true);
 insert into public.banks (id, name, kind) values ('d0000000-0000-0000-0000-0000000000a1', 'SR Bank', 'bank');
 insert into public.parties (id, name) values ('c0000000-0000-0000-0000-0000000000a1', 'SR Party');
 
@@ -31,21 +33,22 @@ select ('f4000000-0000-0000-0000-0000000000' || v.n)::uuid, 'CHQ-SR-' || v.n,
        'c0000000-0000-0000-0000-0000000000a1', 'd0000000-0000-0000-0000-0000000000a1',
        v.no, v.no, 100000, public.kathmandu_today() - 3, public.kathmandu_today() - 20,
        v.st::public.cheque_status,
-       case when v.ag then 'a0000000-0000-0000-0000-0000000000a2'::uuid end,
+       case when v.no = '500004' then 'a0000000-0000-0000-0000-0000000000a3'::uuid
+            when v.ag then 'a0000000-0000-0000-0000-0000000000a2'::uuid end,
        'ad000000-0000-0000-0000-0000000000a1'
 from (values
     ('b1', '500001', 'in_office',   false),
     ('b2', '500002', 'in_office',   false),
     ('b3', '500003', 'with_agent',  true),
-    ('b4', '500004', 'with_agent',  false),
+    ('b4', '500004', 'with_agent',  true),
     ('b5', '500005', 'in_office',   true),
     ('b6', '500006', 'deposited',   false)
 ) as v(n, no, st, ag);
 
 -- 1-4. The transition table.
-select is((select count(*)::int from public.allowed_transitions), 31, 'allowed_transitions has 31 rows');
-select is((select count(*)::int from public.allowed_transitions where role = 'admin'), 24, '24 admin rows');
-select is((select count(*)::int from public.allowed_transitions where role = 'agent'), 7, '7 agent rows');
+select is((select count(*)::int from public.allowed_transitions), 36, 'allowed_transitions has 36 rows (31 + 5 from 0018)');
+select is((select count(*)::int from public.allowed_transitions where role = 'admin'), 26, '26 admin rows');
+select is((select count(*)::int from public.allowed_transitions where role = 'agent'), 10, '10 agent rows');
 select is(
     (select count(*)::int from public.allowed_transitions
       where from_status in ('stale', 'pdc_hold', 'cleared') or to_status in ('stale', 'pdc_hold', 'cleared')),
@@ -132,12 +135,12 @@ select is(
 -- Agent.
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-0000-0000-0000000000a2","role":"authenticated"}', true);
 
--- 19. Own cheque, with_agent -> closed_full_cash via deposited.
+-- 19. Own cheque, with_agent -> closed_full_cash (direct since 0018).
 select is(
     public.move_cheque_path('f4000000-0000-0000-0000-0000000000b3'::uuid, 'closed_full_cash', 1),
-    3, 'agent path with_agent -> closed_full_cash (via deposited) returns version 3'
+    2, 'agent with_agent -> closed_full_cash is now one hop (0018), version 2'
 );
--- 20. Another agent''s (here: nobody''s) cheque.
+-- 20. Another agent''s cheque.
 select throws_ok(
     $$ select public.move_cheque_path('f4000000-0000-0000-0000-0000000000b4'::uuid, 'closed_full_cash', 1) $$,
     'P0001', NULL, 'agent cannot walk a cheque that is not theirs'

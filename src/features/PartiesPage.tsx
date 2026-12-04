@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Table } from 'antd'
-import { listParties, updateParty, type Party } from '../data/chequeRepo'
+import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { confirmDeleteUnused } from './confirmDelete'
+import { deleteParty, listParties, updateParty, type Party } from '../data/chequeRepo'
 import Popup from './Popup'
 import QuickAddParty from './QuickAddParty'
 
@@ -68,6 +70,8 @@ function EditPartyForm({ party, onSaved, onCancel }: { party: Party; onSaved: ()
 }
 
 export default function PartiesPage() {
+  // Off until the owner has applied migration 20261203000016_delete_party.sql; then build with VITE_PARTY_DELETE=on.
+  const canDelete = import.meta.env.VITE_PARTY_DELETE === 'on'
   const [parties, setParties] = useState<Party[]>([])
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Party | null>(null)
@@ -105,9 +109,29 @@ export default function PartiesPage() {
             title: '',
             key: 'edit',
             render: (_: unknown, p) => (
-              <Button size="small" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
-                Edit
-              </Button>
+              <div className="flex justify-end gap-1">
+                <Button size="small" icon={<EditOutlined />} aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
+                  Edit
+                </Button>
+                {canDelete && (
+                  <Button
+                    size="small"
+                    type="text"
+                    danger
+                    icon={<DeleteOutlined />}
+                    aria-label={`Delete ${p.name}`}
+                    onClick={() =>
+                      void confirmDeleteUnused({
+                        kind: 'party',
+                        name: p.name,
+                        instead: 'A party with cheques is kept; you can still edit its name, phone and address.',
+                        remove: () => deleteParty(p.id),
+                        onDone: () => void reload(),
+                      })
+                    }
+                  />
+                )}
+              </div>
             ),
           },
         ]}

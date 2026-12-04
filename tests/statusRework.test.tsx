@@ -191,7 +191,6 @@ describe('long-press / right-click move menu on a cheque card', () => {
     const card = await setup('agent', 'Test Traders') // In office: agents have no rows from it
     fireEvent.contextMenu(within(card).getByTestId('card-face'), { clientX: 50, clientY: 50 })
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: 'Move status' })).not.toBeInTheDocument()
   })
 
   it('picking a multi-hop target runs the whole path: In office -> Full cash is two logged moves', async () => {
@@ -344,7 +343,7 @@ describe('keyboard access to the move menu', () => {
         'admin',
         <ChequeTable cheques={[cheque]} moveFor={(c) => ({ allowedTo: t[c.status as ChequeStatus] })} />,
       )
-      const row = (await screen.findByTestId('cheque-table')).querySelector('tbody tr[data-row-key]') as HTMLElement
+      const row = (await screen.findByTestId('cheque-table')).querySelector('tbody tr[data-row-key]:not([data-testid="date-row"])') as HTMLElement
       expect(row).toHaveAttribute('tabindex', '0')
       act(() => row.focus())
       await userEvent.keyboard(seq)
@@ -369,7 +368,7 @@ describe('keyboard access to the move menu', () => {
         moveFor={(c) => ({ allowedTo: transitionsFor('admin')[c.status as ChequeStatus] })}
       />,
     )
-    const rows = (await screen.findByTestId('cheque-table')).querySelectorAll('tbody tr[data-row-key]')
+    const rows = (await screen.findByTestId('cheque-table')).querySelectorAll('tbody tr[data-row-key]:not([data-testid="date-row"])')
     const del = within(rows[0] as HTMLElement).getAllByRole('button')[0]
     act(() => del.focus())
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
