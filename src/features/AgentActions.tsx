@@ -18,6 +18,7 @@ import { formatNpr, toPaisa } from '../lib/money'
 import { normaliseChequeNo } from '../lib/validation'
 import BsDateField from './BsDateField'
 import { ACTION_META, type MenuAction } from './menu'
+import { useStatusLabel } from './useStatusLabel'
 
 /** The menu actions that have their own small form (handover uses AssignAgentPanel). */
 export type FormAction = Exclude<MenuAction, 'handover'>
@@ -94,9 +95,11 @@ function ReturnForm({ cheque, onDone }: Props) {
   )
 }
 
-/** Follow up (a New cheque gets a new date) and New follow up (a bounced one gets a date and a remark). */
+/** Follow up, new date (the cheque date moves; a bounced cheque goes back to New) and New follow up (a bounced one gets a date and a remark). */
 function FollowUpForm({ cheque, action, onDone }: Props) {
   const moves = action === 'followup'
+  const labelFor = useStatusLabel()
+  const back = cheque.status === 'bounced' ? ` and the cheque goes back to ${labelFor('with_agent')}` : ''
   const { error, setError, saving, save } = useSave(onDone)
   const today = todayKathmandu()
   const written = cheque.originalMaturityDate ?? cheque.maturityDate
@@ -123,7 +126,7 @@ function FollowUpForm({ cheque, action, onDone }: Props) {
   return (
     <Shell cheque={cheque} error={error}>
       <div className="text-sm">
-        {moves ? `The date you pick becomes the new cheque date (bank limit ${formatAdAsBs(last)}).` : 'The cheque stays bounced.'}
+        {moves ? `The date you pick becomes the new cheque date${back} (bank limit ${formatAdAsBs(last)}).` : 'The cheque stays bounced.'}
       </div>
       <BsDateField label="Follow up date" value={date} onChange={setDate} min={moves && written > tomorrow ? written : tomorrow} max={moves ? last : undefined} />
       <Input.TextArea aria-label="Note" placeholder={moves ? 'Note (optional)' : 'Note'} rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />

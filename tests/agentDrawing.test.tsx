@@ -94,6 +94,15 @@ describe('the moves of the owner drawing (2026-12-04)', () => {
       expect(keys(cheque({ status, agentId: undefined }), 'admin')).not.toContain('return')
     }
   })
+
+  it('flag on: only a Bounced cheque with an agent can take a new cheque date', () => {
+    on()
+    for (const role of ['admin', 'agent'] as const) {
+      expect(keys(cheque({ status: 'bounced' }), role)).toContain('followup')
+      expect(keys(cheque({ status: 'bounced', agentId: undefined }), role)).not.toContain('followup')
+      expect(keys(cheque({ status: 'partial_cash' }), role)).not.toContain('followup')
+    }
+  })
 })
 
 /** Opens the menu of a cheque from the fake repo and picks one entry. */
@@ -178,6 +187,20 @@ describe('the action forms', () => {
     await waitFor(() => expect(done).toHaveBeenCalled())
     const c = (await repo.listCheques()).find((x) => x.id === 'fake-2')!
     expect([c.maturityDate, c.originalMaturityDate]).toEqual([addDays(today, 10), addDays(today, -3)])
+  })
+
+  it('Follow up with a new date takes a bounced cheque back to New', async () => {
+    const before = (await repo.listCheques()).find((x) => x.id === 'fake-5')!
+    await repo.updateCheque('fake-5', before.version, { agentId: 'agent-1' })
+    const done = await open('followup', 'fake-5')
+    expect(screen.getByText(/goes back to With agent/)).toBeInTheDocument()
+    type('Follow up date', addDays(today, 10))
+    await userEvent.click(screen.getByRole('button', { name: /Save follow up/ }))
+    await waitFor(() => expect(done).toHaveBeenCalled())
+    const c = (await repo.listCheques()).find((x) => x.id === 'fake-5')!
+    expect([c.status, c.maturityDate]).toEqual(['with_agent', addDays(today, 10)])
+    const e = (await repo.listEvents('fake-5'))[0]
+    expect([e.kind, e.from, e.to]).toEqual(['postponed', 'bounced', 'with_agent'])
   })
 
   it('New follow up needs a date and a note and leaves the cheque bounced', async () => {
