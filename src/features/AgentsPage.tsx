@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Switch, Tag } from 'antd'
 import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, ScheduleOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
 import {
+  addDays,
   listAgents,
   listAllowedTransitions,
   listCheques,
@@ -25,6 +26,11 @@ import { agentMissing, isWithAgent } from './custody'
 import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
 import { STATUS_ICONS } from './statusIcons'
 import { useHidePaid } from '../lib/useStored'
+import TomorrowSection from './TomorrowSection'
+import BulkBar from './bulk/BulkBar'
+import SelectableCard from './bulk/SelectableCard'
+import SelectToolbar from './bulk/SelectToolbar'
+import { useSelection } from './bulk/useSelection'
 
 export { isWithAgent } from './custody'
 
@@ -127,6 +133,21 @@ export default function AgentsPage() {
   const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
   const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
+  const tomorrow = addDays(today, 1)
+  const tomorrowRows = cheques.filter(
+    (c) => !isTerminal(c.status) && c.maturityDate === tomorrow && (isAll ? !!c.agentId : !!current && c.agentId === current.id),
+  )
+  const visible = !isAll && !current ? [] : view !== 'today' ? rangeRows : [...(isAll ? allDue : (current?.due ?? [])), ...tomorrowRows]
+  const selection = useSelection(visible, reload)
+  const pickAgent = (id: string) => {
+    selection.cancel()
+    setPicked(id)
+  }
+  const pickView = (v: View) => {
+    selection.cancel()
+    setView(v)
+  }
+
   /** One tab's cheques, as cards or as a table. This month and All carry a caption above. */
   function listing(list: Cheque[], opts: { testId: string; emptyText: string; showAgent: boolean; canDelete: boolean; caption?: string }) {
     if (mode !== 'table' && !opts.caption && list.length === 0) return <Empty description={opts.emptyText} />
@@ -150,20 +171,22 @@ export default function AgentsPage() {
             onDelete={opts.canDelete ? (c) => confirmDeleteCheque(c, () => void reload()) : undefined}
             moveFor={moveSpec}
             onChanged={() => void reload()}
+            selection={selection.selecting ? selection : undefined}
           />
         ) : list.length === 0 ? (
           <Empty description={opts.emptyText} />
         ) : (
           <div className={`grid grid-cols-1 gap-3 ${layout === 'grid' ? 'lg:grid-cols-2' : ''}`} data-testid="agent-cards" data-layout={layout}>
             {list.map((c) => (
-              <ChequeWidget
-                key={c.id}
-                cheque={c}
-                overdue={isOverdue(c, today)}
-                allowedTo={movesFor(c.status)}
-                pathTo={pathsFor(c.status)}
-                onChanged={() => void reload()}
-              />
+              <SelectableCard key={c.id} cheque={c} selection={selection}>
+                <ChequeWidget
+                  cheque={c}
+                  overdue={isOverdue(c, today)}
+                  allowedTo={movesFor(c.status)}
+                  pathTo={pathsFor(c.status)}
+                  onChanged={() => void reload()}
+                />
+              </SelectableCard>
             ))}
           </div>
         )}
@@ -229,7 +252,7 @@ export default function AgentsPage() {
             role="tab"
             aria-selected={isAll}
             data-testid="agent-chip-all"
-            onClick={() => setPicked(ALL)}
+            onClick={() => pickAgent(ALL)}
             className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
               isAll ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:border-ink/40'
             }`}
@@ -249,7 +272,7 @@ export default function AgentsPage() {
                 role="tab"
                 aria-selected={on}
                 data-testid={`agent-chip-${r.id}`}
-                onClick={() => setPicked(r.id)}
+                onClick={() => pickAgent(r.id)}
                 className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
                   on ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:border-ink/40'
                 }`}
@@ -279,12 +302,18 @@ export default function AgentsPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <RangeSwitch value={view} onChange={setView} />
+              <RangeSwitch value={view} onChange={pickView} />
               <ViewModeSwitch value={mode} onChange={setMode} />
             </div>
           </div>
+          <SelectToolbar selection={selection} />
           {view === 'today' ? (
-            listing(allDue, { testId: 'today-all', emptyText: 'Nothing needs action today', showAgent: true, canDelete: true })
+            <>
+              {listing(allDue, { testId: 'today-all', emptyText: 'Nothing needs action today', showAgent: true, canDelete: true })}
+              <TomorrowSection date={tomorrow} cheques={tomorrowRows}>
+                {listing(tomorrowRows, { testId: 'tomorrow-all', emptyText: 'Nothing matures tomorrow', showAgent: true, canDelete: true })}
+              </TomorrowSection>
+            </>
           ) : (
             listing(rangeRows, {
               testId: `${view}-all`,
@@ -308,7 +337,7 @@ export default function AgentsPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <RangeSwitch value={view} onChange={setView} />
+              <RangeSwitch value={view} onChange={pickView} />
               <ViewModeSwitch value={mode} onChange={setMode} />
               {current.id !== selfId && (
                 <Popconfirm
@@ -329,8 +358,14 @@ export default function AgentsPage() {
               )}
             </div>
           </div>
+          <SelectToolbar selection={selection} />
           {view === 'today' ? (
-            listing(current.due, { testId: `today-${current.id}`, emptyText: `Nothing needs action today for ${current.name}`, showAgent: false, canDelete: false })
+            <>
+              {listing(current.due, { testId: `today-${current.id}`, emptyText: `Nothing needs action today for ${current.name}`, showAgent: false, canDelete: false })}
+              <TomorrowSection date={tomorrow} cheques={tomorrowRows}>
+                {listing(tomorrowRows, { testId: `tomorrow-${current.id}`, emptyText: 'Nothing matures tomorrow', showAgent: false, canDelete: false })}
+              </TomorrowSection>
+            </>
           ) : (
             listing(rangeRows, {
               testId: `${view}-${current.id}`,
@@ -358,6 +393,8 @@ export default function AgentsPage() {
           </div>
         </div>
       )}
+
+      <BulkBar selection={selection} specFor={moveSpec} />
 
       <Popup title="Add agent" open={adding} onClose={() => setAdding(false)}>
         <QuickAddAgent

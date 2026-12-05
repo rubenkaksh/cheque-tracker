@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Switch, Typography } from 'antd'
 import { CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined } from '@ant-design/icons'
 import { ACCEPT } from './import/readWorkbook'
-import { listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
+import { addDays, listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
 import { useStatusLabel } from './useStatusLabel'
 import { ALL_STATUSES, isTerminal, multiHopPaths, visibleRows, type ChequeStatus } from '../data/transitions'
@@ -18,6 +18,11 @@ import { confirmDeleteCheque } from './confirmDelete'
 import AmountSlider from './AmountSlider'
 import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
 import { useHidePaid } from '../lib/useStored'
+import TomorrowSection from './TomorrowSection'
+import BulkBar from './bulk/BulkBar'
+import SelectableCard from './bulk/SelectableCard'
+import SelectToolbar from './bulk/SelectToolbar'
+import { useSelection } from './bulk/useSelection'
 
 // Owner 2026-12-01: 'Critical today' and 'This week' replaced by 'This month', shown as a table.
 // Owner 2026-12-01: 'Follow-ups due' removed; 'Overdue' became 'Bounced'.
@@ -106,23 +111,68 @@ export default function Dashboard({
 
   const month = bsMonthRange(today)
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
+  const passesFilters = (c: Cheque) => {
+    if (status && c.status !== status) return false
+    if (hidingPaid && c.status === 'closed_full_cash') return false
+    if (bank && c.bank !== bank) return false
+    if (minP !== null && c.amountPaisa < minP) return false
+    if (maxP !== null && c.amountPaisa > maxP) return false
+    if (needle) {
+      const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
+      if (!hay.includes(needle)) return false
+    }
+    return true
+  }
   const rows: Cheque[] = all
     .filter((c) => {
       if (range === 'today' && c.maturityDate !== today) return false
       if (range === 'bounced' && !inBouncedList(c, today)) return false
       if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
-      if (status && c.status !== status) return false
-      if (hidingPaid && c.status === 'closed_full_cash') return false
-      if (bank && c.bank !== bank) return false
-      if (minP !== null && c.amountPaisa < minP) return false
-      if (maxP !== null && c.amountPaisa > maxP) return false
-      if (needle) {
-        const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
-        if (!hay.includes(needle)) return false
-      }
-      return true
+      return passesFilters(c)
     })
     .sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
+  const tomorrow = addDays(today, 1)
+  const tomorrowRows = range === 'today' ? all.filter((c) => c.maturityDate === tomorrow && passesFilters(c)) : []
+  const shownCount = rows.length + tomorrowRows.length
+  const selection = useSelection(loadError ? [] : [...rows, ...tomorrowRows], load)
+
+  /** One section's cheques, as a table or as cards. */
+  const listing = (list: Cheque[], emptyText: string | undefined, testId: string) =>
+    mode === 'table' ? (
+      <ChequeTable
+        cheques={list}
+        emptyText={emptyText}
+        showAgent
+        onDelete={role === 'admin' ? (c) => confirmDeleteCheque(c, () => void load()) : undefined}
+        moveFor={moveSpec}
+        onChanged={() => void load()}
+        selection={selection.selecting ? selection : undefined}
+      />
+    ) : list.length === 0 ? (
+      <Empty description="No cheques match" />
+    ) : (
+      <div
+        data-testid={testId}
+        data-layout={layout}
+        className={
+          layout === 'grid' ? 'grid grid-cols-1 gap-3 lg:grid-cols-2' : 'grid grid-cols-1 gap-3'
+        }
+      >
+        {list.map((c) => (
+          <SelectableCard key={c.id} cheque={c} selection={selection}>
+            <ChequeWidget
+              cheque={c}
+              overdue={isOverdue(c, today)}
+              allowedTo={movesFor(c.status)}
+              pathTo={pathsFor(c.status)}
+              onChanged={() => void load()}
+              locked={editLocked && editingId !== c.id}
+              onEditingChange={(on) => setEditingId((cur) => (on ? c.id : cur === c.id ? null : cur))}
+            />
+          </SelectableCard>
+        ))}
+      </div>
+    )
 
   return (
     <div className="mx-auto max-w-6xl p-3 sm:p-6">
@@ -170,7 +220,10 @@ export default function Dashboard({
           <Segmented<Range>
             disabled={editLocked}
             value={range}
-            onChange={setRange}
+            onChange={(r) => {
+              selection.cancel()
+              setRange(r)
+            }}
             // Phones: four equal tabs, icon above label, so none scrolls out of view.
             className="w-full sm:w-auto [&_.ant-segmented-item]:flex-1 sm:[&_.ant-segmented-item]:flex-none [&_.ant-segmented-item-label]:!px-1 sm:[&_.ant-segmented-item-label]:!px-3"
             options={[
@@ -292,7 +345,7 @@ export default function Dashboard({
               Clear all
             </Button>
             <Button type="primary" onClick={() => setFiltersOpen(false)}>
-              Show {rows.length} cheque{rows.length === 1 ? '' : 's'}
+              Show {shownCount} cheque{shownCount === 1 ? '' : 's'}
             </Button>
           </div>
         </div>
@@ -311,39 +364,18 @@ export default function Dashboard({
         />
       ) : loading && all.length === 0 ? (
         <Spin className="!block !my-8" />
-      ) : mode === 'table' ? (
-        <ChequeTable
-          cheques={rows}
-          emptyText={range === 'month' && activeFilters === 0 && !needle ? undefined : 'No cheques match'}
-          showAgent
-          onDelete={role === 'admin' ? (c) => confirmDeleteCheque(c, () => void load()) : undefined}
-          moveFor={moveSpec}
-          onChanged={() => void load()}
-        />
-      ) : rows.length === 0 ? (
-        <Empty description="No cheques match" />
       ) : (
-        <div
-          data-testid="cheque-list"
-          data-layout={layout}
-          className={
-            layout === 'grid' ? 'grid grid-cols-1 gap-3 lg:grid-cols-2' : 'grid grid-cols-1 gap-3'
-          }
-        >
-          {rows.map((c) => (
-            <ChequeWidget
-              key={c.id}
-              cheque={c}
-              overdue={isOverdue(c, today)}
-              allowedTo={movesFor(c.status)}
-              pathTo={pathsFor(c.status)}
-              onChanged={() => void load()}
-              locked={editLocked && editingId !== c.id}
-              onEditingChange={(on) => setEditingId((cur) => (on ? c.id : cur === c.id ? null : cur))}
-            />
-          ))}
-        </div>
+        <>
+          <SelectToolbar selection={selection} disabled={editLocked} />
+          {listing(rows, range === 'month' && activeFilters === 0 && !needle ? undefined : 'No cheques match', 'cheque-list')}
+          {range === 'today' && (
+            <TomorrowSection date={tomorrow} cheques={tomorrowRows}>
+              {listing(tomorrowRows, 'Nothing matures tomorrow', 'tomorrow-list')}
+            </TomorrowSection>
+          )}
+        </>
       )}
+      <BulkBar selection={selection} specFor={moveSpec} />
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
-import { Button, Empty, Grid, Table, Tag } from 'antd'
+import { Button, Checkbox, Empty, Grid, Table, Tag } from 'antd'
 import { CalendarOutlined, DeleteOutlined, ScheduleOutlined, WarningOutlined } from '@ant-design/icons'
 import type { ColumnType } from 'antd/es/table'
 import type { Cheque } from '../data/chequeRepo'
@@ -49,8 +49,9 @@ export default function ChequeTable({
   showAgent = true,
   emptyText = 'No cheques this month',
   onDelete,
-  moveFor,
+  moveFor: moveSpecFor,
   onChanged,
+  selection,
 }: {
   cheques: Cheque[]
   showAgent?: boolean
@@ -61,7 +62,11 @@ export default function ChequeTable({
   moveFor?: (c: Cheque) => MoveSpec
   /** A cheque was moved: reload the list. */
   onChanged?: () => void
+  /** Select mode: rows are ticked by a tap; the card popup, move menu and delete column are off. */
+  selection?: { has(id: string): boolean; toggle(id: string): void }
 }) {
+  const moveFor = selection ? undefined : moveSpecFor
+  const remove = selection ? undefined : onDelete
   const [moving, setMoving] = useState<{ c: Cheque; origin: { x: number; y: number } | null; drag: boolean } | null>(null)
   const hold = useRef<{ timer?: number; x: number; y: number }>({ x: 0, y: 0 })
   /** Id of the row whose card is open. Looked up in `cheques`, so a deleted or filtered-out one closes. */
@@ -94,6 +99,10 @@ export default function ChequeTable({
     render: (_, r) => (isDate(r) ? null : cell(r.c, r.sn)),
   })
   const columns: ColumnType<Row>[] = [
+    ...(selection
+      ? // the row takes the tap, so the box itself does not (it would toggle twice)
+        [column('', 'select', (c) => <Checkbox className="pointer-events-none" aria-label={`Select ${c.party} ${c.chequeNoNorm}`} checked={selection.has(c.id)} />, { width: 1 })]
+      : []),
     column('Sn', 'sn', (c, sn) => <span className={`font-mono text-xs ${isOverdue(c, today) ? 'font-semibold text-red-700' : 'text-muted'}`}>{sn}</span>, { width: 1 }),
     column('Party name', 'party', (c) =>
       wide ? (
@@ -121,17 +130,28 @@ export default function ChequeTable({
         ]
       : []),
     column('Status', 'status', statusTag, { width: 1 }),
-    ...(onDelete
-      ? [column('', 'delete', (c) => <Button type="text" danger size="small" aria-label={`Delete ${c.party}`} icon={<DeleteOutlined />} onClick={() => onDelete(c)} />, { width: 1 })]
+    ...(remove
+      ? [column('', 'delete', (c) => <Button type="text" danger size="small" aria-label={`Delete ${c.party}`} icon={<DeleteOutlined />} onClick={() => remove(c)} />, { width: 1 })]
       : []),
   ]
   // the first cell of a date heading spans the whole row
-  const sn = columns[0]
+  const first = columns[0]
   columns[0] = {
-    ...sn,
+    ...first,
     onCell: (r) => (isDate(r) ? { colSpan: columns.length } : {}),
-    render: (v, r, i) => (isDate(r) ? <DateHeading row={r} today={today} /> : (sn.render?.(v, r, i) as ReactNode)),
+    render: (v, r, i) => (isDate(r) ? <DateHeading row={r} today={today} /> : (first.render?.(v, r, i) as ReactNode)),
   }
+  const selectProps = (c: Cheque, pick: NonNullable<typeof selection>): HTMLAttributes<HTMLElement> => ({
+    tabIndex: 0,
+    className: `cursor-pointer ${pick.has(c.id) ? 'ant-table-row-selected' : ''}`,
+    'aria-selected': pick.has(c.id),
+    onClick: () => pick.toggle(c.id),
+    onKeyDown: (e) => {
+      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+      e.preventDefault()
+      pick.toggle(c.id)
+    },
+  })
   const rowProps = (c: Cheque): HTMLAttributes<HTMLElement> => ({
     tabIndex: canMove(c) ? 0 : undefined,
     className: moveFor ? 'cursor-pointer' : undefined,
@@ -179,7 +199,7 @@ export default function ChequeTable({
     <>
     <Table<Row>
       data-testid="cheque-table"
-      onRow={(r) => (isDate(r) ? ({ 'data-testid': 'date-row' } as HTMLAttributes<HTMLElement>) : rowProps(r.c))}
+      onRow={(r) => (isDate(r) ? ({ 'data-testid': 'date-row' } as HTMLAttributes<HTMLElement>) : selection ? selectProps(r.c, selection) : rowProps(r.c))}
       rowKey="key"
       size="small"
       pagination={false}
