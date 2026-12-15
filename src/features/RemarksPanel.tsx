@@ -4,6 +4,7 @@ import { addDays, addRemark, listRemarks, type Cheque, type Remark } from '../da
 import { isTerminal } from '../data/transitions'
 import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import BsDateField from './BsDateField'
+import ClearanceHistory from './ClearanceHistory'
 import HistoryList from './HistoryList'
 
 interface Values {
@@ -53,6 +54,7 @@ export default function RemarksPanel({ cheque, onChanged }: { cheque: Cheque; on
 
   return (
     <div data-testid="remarks-panel">
+      <ClearanceHistory cheque={cheque} onChanged={onChanged} />
       <div className="mb-3 text-sm text-muted">
         {cheque.party}, cheque {cheque.chequeNoNorm}.
         {cheque.nextActionDate && <> Follow up on {formatAdAsBs(cheque.nextActionDate)}.</>}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DeleteOutlined, DollarOutlined, EditOutlined, InboxOutlined, MessageOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DollarOutlined, EditOutlined, InboxOutlined, MessageOutlined, RollbackOutlined } from '@ant-design/icons'
 import { Empty, Spin, Tag } from 'antd'
 import { listEvents, type ChequeEvent } from '../data/chequeRepo'
 import { colorFor, type HistoryStatus } from '../data/transitions'
@@ -66,6 +66,16 @@ function Headline({ e }: { e: ChequeEvent }) {
           <span aria-hidden className="mr-1.5">{ACTION_META.followup.icon}</span>
           Date moved from {formatAdAsBs(e.dates!.from)} to {formatAdAsBs(e.dates!.to)}
           {e.from !== e.to && e.to && `, back to ${labelFor(e.to)}`}
+        </span>
+      )
+    case 'receipt_reversed':
+      return (
+        <span className="flex flex-wrap items-center gap-1">
+          <span className="font-medium">
+            <RollbackOutlined aria-hidden className="mr-1.5" />
+            Payment reversed
+          </span>
+          <StatusTag s={e.to} />
         </span>
       )
     case 'receipt':

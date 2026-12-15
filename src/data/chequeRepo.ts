@@ -13,6 +13,8 @@ export interface Cheque {
   party: string
   chequeNoNorm: string
   amountPaisa: bigint
+  /** Net payments so far (cash_receipts, reversals included); unset when nothing is paid. */
+  receivedPaisa?: bigint
   receivedDate: string
   maturityDate: string
   /** The date written on the cheque, once a follow up has moved maturityDate (0018). */
@@ -42,7 +44,7 @@ export interface MoveOpts {
 }
 
 /** What a cheque_events row records, for the History list. */
-export type EventKind = 'move' | 'remark' | 'edited' | 'deleted' | 'receipt' | 'returned' | 'postponed'
+export type EventKind = 'move' | 'remark' | 'edited' | 'deleted' | 'receipt' | 'receipt_reversed' | 'returned' | 'postponed'
 
 /** One cheque_events row (append-only history). */
 export interface ChequeEvent {
@@ -160,6 +162,18 @@ export interface NewReceipt {
   note?: string
 }
 
+/** One cash_receipts row. A reversal is a negative row pointing at the wrong payment (0019). */
+export interface Receipt {
+  id: string
+  amountPaisa: bigint
+  method: ReceiptMethod
+  receivedOn: string
+  note: string
+  reversesId?: string
+  /** Who recorded it; 'Office' when the profile is not visible to the caller. */
+  actor?: string
+}
+
 /** Part paid now, the balance on a new cheque. */
 export interface PartPaidNewCheque {
   chequeId: string
@@ -212,6 +226,10 @@ export interface ChequeRepo {
   listAllowedTransitions(): Promise<AllowedTransition[]>
   /** Calls the record_receipt RPC (the only way to reach partial_cash / closed_full_cash). */
   recordReceipt(input: NewReceipt): Promise<void>
+  /** Every payment and reversal of one cheque, oldest first. */
+  listReceipts(chequeId: string): Promise<Receipt[]>
+  /** reverse_receipt RPC (admin only, optimistic lock). Returns the new version. Needs migration 0019. */
+  reverseReceipt(receiptId: string, expectedVersion: number, reason: string): Promise<number>
   /** Outstanding balance in paisa from the cheque_balance view. */
   getBalance(chequeId: string): Promise<bigint>
   /** Calls the replace_cheque RPC (admin only): old cheque -> replaced, new cheque for the balance. */
@@ -304,7 +322,7 @@ export function eventFromRow(
 ): ChequeEvent {
   const p = r.payload
   const kind: EventKind =
-    p && (p.kind === 'remark' || p.kind === 'returned' || p.kind === 'postponed')
+    p && (p.kind === 'remark' || p.kind === 'returned' || p.kind === 'postponed' || p.kind === 'receipt_reversed')
       ? p.kind
       : p && 'deleted' in p
         ? 'deleted'
@@ -346,8 +364,14 @@ export const supabaseRepo: ChequeRepo = {
       const { data: ps } = await sb.from('profiles').select('id, full_name').in('id', agentIds)
       for (const p of (ps ?? []) as { id: string; full_name: string }[]) names.set(p.id, p.full_name)
     }
+    const paid = await sb.from('cheque_balance').select('cheque_id, received_paisa').gt('received_paisa', 0)
+    if (paid.error) fail(paid.error)
+    const received = new Map(
+      ((paid.data ?? []) as { cheque_id: string; received_paisa: number | string }[]).map((b) => [b.cheque_id, BigInt(b.received_paisa)]),
+    )
     return rows.map((r) => ({
       id: r.id,
+      receivedPaisa: received.get(r.id),
       bank: r.banks?.name ?? '',
       bankColor: r.banks?.color ?? undefined,
     bankKind: r.banks?.kind ?? undefined,
@@ -625,6 +649,50 @@ export const supabaseRepo: ChequeRepo = {
     if (error) fail(error)
   },
 
+  async listReceipts(chequeId) {
+    const sb = getSupabase()
+    // select('*'): also works before migration 0019 adds reverses_id and created_at
+    const { data, error } = await sb.from('cash_receipts').select('*').eq('cheque_id', chequeId)
+    if (error) fail(error)
+    const rows = (data ?? []) as {
+      id: string
+      amount_paisa: number | string
+      method: ReceiptMethod
+      received_on: string
+      received_by: string | null
+      note: string | null
+      reverses_id?: string | null
+      created_at?: string
+    }[]
+    rows.sort((a, b) => a.received_on.localeCompare(b.received_on) || (a.created_at ?? '').localeCompare(b.created_at ?? ''))
+    const ids = Array.from(new Set(rows.map((r) => r.received_by).filter((x): x is string => !!x)))
+    const names = new Map<string, string>()
+    if (ids.length) {
+      // RLS: agents only see their own profile; other authors show as "Office".
+      const { data: ps } = await sb.from('profiles').select('id, full_name').in('id', ids)
+      for (const p of (ps ?? []) as { id: string; full_name: string }[]) names.set(p.id, p.full_name)
+    }
+    return rows.map((r) => ({
+      id: r.id,
+      amountPaisa: BigInt(r.amount_paisa),
+      method: r.method,
+      receivedOn: r.received_on,
+      note: r.note ?? '',
+      reversesId: r.reverses_id ?? undefined,
+      actor: r.received_by ? (names.get(r.received_by) ?? 'Office') : undefined,
+    }))
+  },
+
+  async reverseReceipt(receiptId, expectedVersion, reason) {
+    const { data, error } = await getSupabase().rpc('reverse_receipt', {
+      receipt_id: receiptId,
+      expected_version: expectedVersion,
+      reason,
+    })
+    if (error) fail(error)
+    return Number(data)
+  },
+
   async getBalance(chequeId) {
     const { data, error } = await getSupabase()
       .from('cheque_balance')
@@ -716,6 +784,9 @@ export const addParty = (i: NewParty) => active.addParty(i)
 export const listAllowedTransitions = () => active.listAllowedTransitions()
 export const recordReceipt = (i: NewReceipt) => active.recordReceipt(i)
 export const getBalance = (id: string) => active.getBalance(id)
+export const listReceipts = (chequeId: string) => active.listReceipts(chequeId)
+export const reverseReceipt = (receiptId: string, expectedVersion: number, reason: string) =>
+  active.reverseReceipt(receiptId, expectedVersion, reason)
 export const replaceCheque = (id: string, version: number, newChequeNo: string, note?: string) =>
   active.replaceCheque(id, version, newChequeNo, note)
 export const returnCheque = (id: string, version: number, note?: string) => active.returnCheque(id, version, note)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Switch, Typography } from 'antd'
-import { CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined } from '@ant-design/icons'
+import { CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined, SearchOutlined } from '@ant-design/icons'
 import { ACCEPT } from './import/readWorkbook'
 import { addDays, listAllowedTransitions, listCheques, type AllowedTransition, type Cheque } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
@@ -105,19 +105,21 @@ export default function Dashboard({
   const minP = bound(minAmt)
   const maxP = bound(maxAmt)
   const badAmt = (v: string) => v.trim() !== '' && bound(v) === null
-  const hidingPaid = longRange && hidePaid
+  const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
+  // Owner: a search looks through ALL cheques, whichever tab is open; "Hide paid in full" must not hide a match.
+  const searching = needle !== ''
+  const hidingPaid = longRange && hidePaid && !searching
   const activeFilters = [status, bank, minP !== null || maxP !== null ? 'amount' : undefined, hidingPaid ? 'paid' : undefined].filter(Boolean).length
   const maxAmountPaisa = all.reduce((m, c) => (c.amountPaisa > m ? c.amountPaisa : m), 0n)
 
   const month = bsMonthRange(today)
-  const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
   const passesFilters = (c: Cheque) => {
     if (status && c.status !== status) return false
     if (hidingPaid && c.status === 'closed_full_cash') return false
     if (bank && c.bank !== bank) return false
     if (minP !== null && c.amountPaisa < minP) return false
     if (maxP !== null && c.amountPaisa > maxP) return false
-    if (needle) {
+    if (searching) {
       const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
       if (!hay.includes(needle)) return false
     }
@@ -125,6 +127,7 @@ export default function Dashboard({
   }
   const rows: Cheque[] = all
     .filter((c) => {
+      if (searching) return passesFilters(c)
       if (range === 'today' && c.maturityDate !== today) return false
       if (range === 'bounced' && !inBouncedList(c, today)) return false
       if (range === 'month' && !(c.maturityDate >= month.startAd && c.maturityDate <= month.endAd)) return false
@@ -132,7 +135,8 @@ export default function Dashboard({
     })
     .sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
   const tomorrow = addDays(today, 1)
-  const tomorrowRows = range === 'today' ? all.filter((c) => c.maturityDate === tomorrow && passesFilters(c)) : []
+  const showTomorrow = range === 'today' && !searching
+  const tomorrowRows = showTomorrow ? all.filter((c) => c.maturityDate === tomorrow && passesFilters(c)) : []
   const shownCount = rows.length + tomorrowRows.length
   const selection = useSelection(loadError ? [] : [...rows, ...tomorrowRows], load)
 
@@ -321,6 +325,7 @@ export default function Dashboard({
                 setMaxAmt(hi)
               }}
             />
+            <span className="text-xs text-muted">Filters by cheque amount</span>
           </div>
           <label className="flex items-center justify-between gap-3 text-sm">
             <span className="inline-flex items-center gap-2">
@@ -367,8 +372,14 @@ export default function Dashboard({
       ) : (
         <>
           <SelectToolbar selection={selection} disabled={editLocked} />
-          {listing(rows, range === 'month' && activeFilters === 0 && !needle ? undefined : 'No cheques match', 'cheque-list')}
-          {range === 'today' && (
+          {searching && (
+            <div className="mb-2 flex items-center gap-2 text-sm text-muted">
+              <SearchOutlined aria-hidden />
+              <span>Searching all cheques</span>
+            </div>
+          )}
+          {listing(rows, range === 'month' && activeFilters === 0 && !searching ? undefined : 'No cheques match', 'cheque-list')}
+          {showTomorrow && (
             <TomorrowSection date={tomorrow} cheques={tomorrowRows}>
               {listing(tomorrowRows, 'Nothing matures tomorrow', 'tomorrow-list')}
             </TomorrowSection>

@@ -13,6 +13,7 @@ vi.mock('../src/lib/supabase', () => ({
         select: () => chain,
         order: () => Promise.resolve(result),
         in: () => Promise.resolve(result),
+        gt: () => Promise.resolve(result),
       }
       return chain
     },
@@ -53,6 +54,7 @@ describe('supabaseRepo.listCheques read path', () => {
       },
     ]
     h.tables.profiles = [{ id: 'u1', full_name: 'Test Agent A' }]
+    h.tables.cheque_balance = [{ cheque_id: 'c2', received_paisa: '500000' }]
 
     const [a, b] = await supabaseRepo.listCheques()
 
@@ -73,6 +75,8 @@ describe('supabaseRepo.listCheques read path', () => {
     })
     expect(typeof a.amountPaisa).toBe('bigint')
     expect(b.amountPaisa).toBe(12500000n)
+    expect(a.receivedPaisa).toBeUndefined()
+    expect(b.receivedPaisa).toBe(500000n)
     expect(b.agent).toBeUndefined()
     expect(b.note).toBe('call first')
     expect(b.bank).toBe('')
