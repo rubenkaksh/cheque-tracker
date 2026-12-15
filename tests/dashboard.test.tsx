@@ -47,6 +47,51 @@ describe('Dashboard', () => {
   })
 })
 
+describe('Dashboard search covers every tab', () => {
+  let repo: ReturnType<typeof makeFakeRepo>
+  beforeEach(async () => {
+    repo = makeFakeRepo()
+    // Test Hardware matures 12 days ago, so the Today tab does not list it
+    await repo.recordReceipt({ chequeId: 'fake-5', amountPaisa: 500000n, method: 'cash', receivedOn: todayKathmandu() })
+    setRepo(repo)
+  })
+
+  it.each(['Test Hardware', '100005'])('finds a part-paid cheque from the Today tab by "%s"', async (text) => {
+    asAdmin(<Dashboard />)
+    await screen.findAllByTestId('cheque-widget')
+    expect(screen.queryByText('Test Hardware')).not.toBeInTheDocument()
+    const box = screen.getByPlaceholderText('Party or cheque no')
+    await userEvent.type(box, text)
+    const cards = screen.getAllByTestId('cheque-widget')
+    expect(cards).toHaveLength(1)
+    expect(within(cards[0]).getByText('Test Hardware')).toBeInTheDocument()
+    expect(screen.getByText('Searching all cheques')).toBeInTheDocument()
+    expect(screen.queryByTestId('tomorrow-section')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('open-filters'))
+    expect(await screen.findByRole('button', { name: 'Show 1 cheque' })).toBeInTheDocument()
+    await userEvent.clear(box)
+    expect(screen.queryByText('Searching all cheques')).not.toBeInTheDocument()
+    expect(screen.queryByText('Test Hardware')).not.toBeInTheDocument()
+    expect(screen.getByTestId('tomorrow-section')).toBeInTheDocument()
+  })
+
+  it('"Hide paid in full" does not hide a search match', async () => {
+    await repo.recordReceipt({ chequeId: 'fake-5', amountPaisa: 1700000n, method: 'cash', receivedOn: todayKathmandu() })
+    localStorage.clear()
+    asAdmin(<Dashboard />)
+    await screen.findAllByTestId('cheque-widget')
+    await userEvent.click(screen.getByText('All'))
+    await userEvent.click(screen.getByTestId('open-filters'))
+    const hide = await screen.findByRole('switch', { name: 'Hide paid in full' })
+    if (hide.getAttribute('aria-checked') !== 'true') await userEvent.click(hide)
+    const table = () => screen.getByTestId('cheque-table')
+    expect(within(table()).queryByText(/Test Hardware/)).not.toBeInTheDocument()
+    await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Test Hardware')
+    expect(within(table()).getByText(/Test Hardware/)).toBeInTheDocument()
+    localStorage.clear()
+  })
+})
+
 describe('Dashboard edit lock (T358)', () => {
   beforeEach(() => setRepo(makeFakeRepo()))
 

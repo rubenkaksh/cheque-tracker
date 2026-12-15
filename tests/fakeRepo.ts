@@ -1,4 +1,4 @@
-import { addDays, addMonths, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Party, type Remark } from '../src/data/chequeRepo'
+import { addDays, addMonths, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Party, type Receipt, type Remark } from '../src/data/chequeRepo'
 import { ALLOWED_ROWS, multiHopPaths, transitionsFor } from '../src/data/transitions'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { nextBankColor } from '../src/lib/bankColors'
@@ -46,7 +46,10 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
     { id: 'p2', name: 'Test Mart' },
   ]
   const agents: Agent[] = []
-  const receipts: { chequeId: string; amountPaisa: bigint }[] = []
+  /** fromStatus = the status before the row, as the receipt's cheque_events row records it. */
+  const receipts: (Receipt & { chequeId: string; fromStatus: ChequeStatus })[] = []
+  const addReceipt = (r: Omit<(typeof receipts)[number], 'id' | 'note' | 'actor'> & { note?: string }) =>
+    receipts.push({ ...r, id: `rc${receipts.length + 1}`, note: r.note ?? '', actor: 'Test User' })
   const allowed: AllowedTransition[] = ALLOWED_ROWS.map((r) => ({ ...r }))
   const remarks: (Remark & { chequeId: string })[] = []
   const events: (ChequeEvent & { chequeId: string })[] = []
@@ -61,6 +64,39 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       if (!c) throw new Error('cheque not found')
       return c.amountPaisa - receipts.filter((r) => r.chequeId === id).reduce((a, r) => a + r.amountPaisa, 0n)
     },
+    async listReceipts(chequeId) {
+      // stable sort: rows of one day stay in the order they were written
+      return receipts
+        .filter((r) => r.chequeId === chequeId)
+        .sort((a, b) => a.receivedOn.localeCompare(b.receivedOn))
+        .map(({ chequeId: _c, fromStatus: _f, ...r }) => ({ ...r }))
+    },
+    async reverseReceipt(receiptId, version, reason) {
+      if (role !== 'admin') throw new Error('admin only')
+      if (!reason.trim()) throw new Error('a reason is required')
+      const x = receipts.find((r) => r.id === receiptId)
+      if (!x) throw new Error('payment not found')
+      const c = rows.find((r) => r.id === x.chequeId)
+      if (!c) throw new Error('cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      if (x.reversesId) throw new Error('a correction cannot be reversed')
+      if (receipts.some((r) => r.reversesId === x.id)) throw new Error('this payment is already reversed')
+      if (c.status === 'replaced') throw new Error('payments on a replaced cheque cannot be reversed; edit the new cheque instead')
+      const net = receipts.filter((r) => r.chequeId === c.id).reduce((a, r) => a + r.amountPaisa, 0n) - x.amountPaisa
+      const before = c.status
+      if (before === 'partial_cash' || before === 'closed_full_cash') {
+        if (net > 0n) c.status = 'partial_cash'
+        else {
+          const first = [...receipts].reverse().find((r) => r.chequeId === c.id && r.fromStatus !== 'partial_cash' && r.fromStatus !== 'closed_full_cash')
+          c.status = first?.fromStatus ?? 'bounced'
+          if (c.status === 'with_agent' && !c.agentId) c.status = 'bounced'
+        }
+      }
+      addReceipt({ chequeId: c.id, amountPaisa: -x.amountPaisa, method: x.method, receivedOn: today, note: reason.trim(), reversesId: x.id, fromStatus: before })
+      c.version += 1
+      events.unshift({ id: `e${events.length + 1}`, chequeId: c.id, at: new Date().toISOString(), kind: 'receipt_reversed', from: before, to: c.status, note: reason.trim(), actor: 'Test User' })
+      return c.version
+    },
     async recordReceipt(i) {
       const c = rows.find((r) => r.id === i.chequeId)
       if (!c) throw new Error('cheque not found')
@@ -68,13 +104,16 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const before = c.status
       const bal = await this.getBalance(i.chequeId)
       if (i.amountPaisa <= 0n || i.amountPaisa > bal) throw new Error('receipt amount exceeds the outstanding balance')
-      receipts.push({ chequeId: i.chequeId, amountPaisa: i.amountPaisa })
+      addReceipt({ chequeId: i.chequeId, amountPaisa: i.amountPaisa, method: i.method, receivedOn: i.receivedOn, note: i.note, fromStatus: before })
       c.status = i.amountPaisa === bal ? 'closed_full_cash' : 'partial_cash'
       c.version += 1
       logEvent(c.id, before, c.status, i.note)
     },
     async listCheques() {
-      return rows.map((r) => ({ ...r, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined, bankKind: banks.find((b) => b.name === r.bank)?.kind ?? undefined }))
+      return rows.map((r) => {
+        const paid = receipts.filter((x) => x.chequeId === r.id).reduce((a, x) => a + x.amountPaisa, 0n)
+        return { ...r, receivedPaisa: paid === 0n ? undefined : paid, bankColor: banks.find((b) => b.name === r.bank)?.color ?? undefined, bankKind: banks.find((b) => b.name === r.bank)?.kind ?? undefined }
+      })
     },
     async addCheque(i) {
       const bank = banks.find((b) => b.id === i.bankId)?.name ?? ''
@@ -171,7 +210,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const bal = await this.getBalance(c.id)
       if (c.status === 'bounced' && i.amountPaisa <= 0n) throw new Error('enter the amount paid now')
       if (i.amountPaisa >= bal) throw new Error('the amount paid now must be less than the balance')
-      if (i.amountPaisa > 0n) receipts.push({ chequeId: c.id, amountPaisa: i.amountPaisa })
+      if (i.amountPaisa > 0n) addReceipt({ chequeId: c.id, amountPaisa: i.amountPaisa, method: i.method, receivedOn: i.receivedOn, note: i.note, fromStatus: c.status })
       const bank = banks.find((b) => b.id === i.newBankId)?.name ?? c.bank
       const next: Cheque = {
         ...c, id: `fake-${rows.length + 1}`, bank, chequeNoNorm: i.newChequeNo, amountPaisa: bal - i.amountPaisa,
@@ -240,6 +279,9 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const i = rows.findIndex((r) => r.id === id)
       if (i < 0) throw new Error('cheque not found')
       if (rows[i].version !== version) throw new Error('This cheque was changed by someone else, reload')
+      if (receipts.filter((r) => r.chequeId === id).reduce((a, r) => a + r.amountPaisa, 0n) > 0n) {
+        throw new Error('this cheque has payments; reverse them before deleting it')
+      }
       rows.splice(i, 1)
     },
     async updateCheque(id, version, patch) {

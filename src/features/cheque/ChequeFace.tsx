@@ -12,6 +12,8 @@ export interface FaceValues {
   party?: string
   /** Already formatted, e.g. "Rs 1,250.00". */
   amountText?: string
+  /** Part-paid, read-only card only: the amount box shows what is left, the face moves under it. */
+  partPaid?: { remainingText: string; paidText: string }
   chequeNo?: string
   receivedDate?: string
   maturityDate?: string
@@ -106,12 +108,23 @@ export default function ChequeFace({ v, slot = id, blanks = false, flags, status
         </div>
         <div className="shrink-0 font-mono text-base font-bold">
           {slot === id ? (
-            <div className="rounded border-2 border-ink/60 px-2 py-1">{v.amountText}</div>
+            v.partPaid ? (
+              <div className="rounded border-2 border-green bg-soft-green px-2 py-1 text-right">
+                <span className="block font-sans text-[11px] font-semibold text-green">Remaining</span>
+                <span className="block text-lg">{v.partPaid.remainingText}</span>
+              </div>
+            ) : (
+              <div className="rounded border-2 border-ink/60 px-2 py-1">{v.amountText}</div>
+            )
           ) : (
             slot('amount', <span className="block px-1 py-1">{b('amount', v.amountText, v.amountText)}</span>, true)
           )}
         </div>
       </div>
+
+      {slot === id && v.partPaid && (
+        <div className="mt-1 text-right text-xs text-muted">{`Cheque ${v.amountText} · paid ${v.partPaid.paidText}`}</div>
+      )}
 
       <div className="mt-3 flex items-center justify-between gap-2 pl-1">
         <div className="min-w-0">

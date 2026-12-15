@@ -4,6 +4,7 @@ import { CalendarOutlined, DeleteOutlined, ScheduleOutlined, WarningOutlined } f
 import type { ColumnType } from 'antd/es/table'
 import type { Cheque } from '../data/chequeRepo'
 import { colorFor } from '../data/transitions'
+import { isPartPaid, outstandingOf } from '../lib/balance'
 import { useAuth } from '../lib/auth'
 import { menuEntries } from './menu'
 import { useStatusLabel } from './useStatusLabel'
@@ -20,7 +21,7 @@ const HOLD_MS = 500
 const SLOP = 8
 
 /** A date heading, or one cheque with its running number. */
-type Row = { key: string; date: string; count: number; totalPaisa: bigint; late: boolean } | { key: string; sn: number; c: Cheque }
+type Row = { key: string; date: string; count: number; totalPaisa: bigint; duePaisa: bigint; late: boolean } | { key: string; sn: number; c: Cheque }
 const isDate = (r: Row): r is Extract<Row, { date: string }> => 'date' in r
 
 /** Cheques under one heading per maturity date, numbered in that order. */
@@ -29,11 +30,12 @@ function groupByMaturity(sorted: Cheque[], today: string): Row[] {
   let head: Extract<Row, { date: string }> | undefined
   sorted.forEach((c, i) => {
     if (head?.date !== c.maturityDate) {
-      head = { key: `date-${c.maturityDate}`, date: c.maturityDate, count: 0, totalPaisa: 0n, late: false }
+      head = { key: `date-${c.maturityDate}`, date: c.maturityDate, count: 0, totalPaisa: 0n, duePaisa: 0n, late: false }
       out.push(head)
     }
     head.count += 1
     head.totalPaisa += c.amountPaisa
+    head.duePaisa += outstandingOf(c)
     head.late ||= isOverdue(c, today)
     out.push({ key: c.id, sn: i + 1, c })
   })
@@ -85,6 +87,9 @@ export default function ChequeTable({
   const total = sorted.reduce((s, c) => s + c.amountPaisa, 0n)
   const wide = !!Grid.useBreakpoint().md
   const money = (p: bigint) => <span className="whitespace-nowrap font-mono">{formatNpr(Number(p))}</span>
+  const due = sorted.reduce((s, c) => s + outstandingOf(c), 0n)
+  const remaining = (c: Cheque) =>
+    isPartPaid(c) && <div className="whitespace-nowrap font-mono text-xs font-bold">Remaining {formatNpr(Number(outstandingOf(c)))}</div>
   const statusTag = (c: Cheque) => (
     <Tag color={colorFor(c.status)} icon={STATUS_ICONS[c.status]} className="m-0 whitespace-nowrap" title={labelFor(c.status)}>
       <span className="hidden md:inline">{labelFor(c.status)}</span>
@@ -112,7 +117,10 @@ export default function ChequeTable({
         <>
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-medium">{c.party}</span>
-            <span className="text-xs">{money(c.amountPaisa)}</span>
+            <div className="text-right text-xs">
+              {money(c.amountPaisa)}
+              {remaining(c)}
+            </div>
           </div>
           <div className="text-[11px] text-muted">
             {c.bank} · <span className="whitespace-nowrap">rec <span className="font-mono">{formatAdAsBs(c.receivedDate)}</span></span>
@@ -124,7 +132,17 @@ export default function ChequeTable({
     ...(wide
       ? [
           column('Bank', 'bank', (c) => c.bank),
-          column('Amount', 'amount', (c) => money(c.amountPaisa), { align: 'right' }),
+          column(
+            'Amount',
+            'amount',
+            (c) => (
+              <>
+                {money(c.amountPaisa)}
+                {remaining(c)}
+              </>
+            ),
+            { align: 'right' },
+          ),
           column('Received date', 'received', (c) => <span className="whitespace-nowrap font-mono text-xs">{formatAdAsBs(c.receivedDate)}</span>),
           ...(showAgent ? [column('Agent', 'agent', (c) => c.agent ?? '–')] : []),
         ]
@@ -215,8 +233,15 @@ export default function ChequeTable({
                 <span className="font-semibold">
                   {sorted.length} cheque{sorted.length === 1 ? '' : 's'}
                 </span>
-                <span data-testid="cheque-table-total" className="whitespace-nowrap font-mono font-semibold">
-                  Total {formatNpr(Number(total))}
+                <span data-testid="cheque-table-total" className="flex flex-wrap justify-end gap-x-3 font-mono font-semibold">
+                  {due === total ? (
+                    <span className="whitespace-nowrap">Total {formatNpr(Number(total))}</span>
+                  ) : (
+                    <>
+                      <span className="whitespace-nowrap">Cheques {formatNpr(Number(total))}</span>
+                      <span className="whitespace-nowrap">Still due {formatNpr(Number(due))}</span>
+                    </>
+                  )}
                 </span>
               </div>
             </Table.Summary.Cell>
@@ -285,7 +310,10 @@ function DateHeading({ row, today }: { row: Extract<Row, { date: string }>; toda
           <span className="hidden sm:inline"> cheque{row.count === 1 ? '' : 's'}</span>
         </span>
       </span>
-      <span className="whitespace-nowrap font-mono">{formatNpr(Number(row.totalPaisa))}</span>
+      <span className="text-right font-mono">
+        <span className="block whitespace-nowrap">{formatNpr(Number(row.totalPaisa))}</span>
+        {row.duePaisa !== row.totalPaisa && <span className="block whitespace-nowrap">Still due {formatNpr(Number(row.duePaisa))}</span>}
+      </span>
     </div>
   )
 }

@@ -12,6 +12,7 @@ import {
   type Cheque,
 } from '../data/chequeRepo'
 import { isTerminal, multiHopPaths, visibleRows, type ChequeStatus } from '../data/transitions'
+import { isPartPaid, outstandingOf } from '../lib/balance'
 import { useAuth } from '../lib/auth'
 import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
@@ -233,7 +234,14 @@ export default function AgentsPage() {
                     <span>
                       <span className="font-semibold">{c.party}</span> · {c.bank} · <span className="font-mono">{c.chequeNoNorm}</span>
                     </span>
-                    <span className="whitespace-nowrap font-mono">{formatNpr(Number(c.amountPaisa))}</span>
+                    {isPartPaid(c) ? (
+                      <span className="whitespace-nowrap text-right font-mono">
+                        <span className="block">Remaining {formatNpr(Number(outstandingOf(c)))}</span>
+                        <span className="block text-xs text-muted">cheque {formatNpr(Number(c.amountPaisa))}</span>
+                      </span>
+                    ) : (
+                      <span className="whitespace-nowrap font-mono">{formatNpr(Number(c.amountPaisa))}</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -425,7 +433,7 @@ function RangeSwitch({ value, onChange }: { value: View; onChange: (v: View) => 
 }
 
 const byMaturity = (x: Cheque, y: Cheque) => x.maturityDate.localeCompare(y.maturityDate)
-const sum = (cs: Cheque[]) => cs.reduce((s, c) => s + c.amountPaisa, 0n)
+const sum = (cs: Cheque[]) => cs.reduce((s, c) => s + outstandingOf(c), 0n)
 
 /** Open cheque that matures today or earlier: the agent must act on it now. */
 export function needsAction(c: Cheque, today: string): boolean {

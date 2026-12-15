@@ -5,6 +5,7 @@ import {
   DeleteOutlined,
   EditOutlined,
 } from '@ant-design/icons'
+import { isPartPaid, outstandingOf } from '../lib/balance'
 import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import { formatNpr, toPaisa } from '../lib/money'
 import {
@@ -518,6 +519,9 @@ export default function ChequeWidget({ cheque, overdue, allowedTo, pathTo, onCha
                 bankKind: cheque.bankKind,
                 party: cheque.party,
                 amountText: formatNpr(Number(cheque.amountPaisa)),
+                partPaid: isPartPaid(cheque)
+                  ? { remainingText: formatNpr(Number(outstandingOf(cheque))), paidText: formatNpr(Number(cheque.receivedPaisa)) }
+                  : undefined,
                 chequeNo: cheque.chequeNoNorm,
                 receivedDate: cheque.receivedDate,
                 maturityDate: cheque.maturityDate,
