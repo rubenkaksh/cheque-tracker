@@ -1,6 +1,8 @@
-# Every merge to main: gates, build, publish to the gh-pages branch (GitHub Pages), then tell Akshay on WhatsApp.
+# Every merge to main: gates, build, publish to GitHub Pages, then notify configured channels.
 # Repo secrets: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (hosted project), and for the notice
 # WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, AKSHAY_WA_NUMBER (optional WHATSAPP_TEMPLATE). Without the WhatsApp ones the notice is a dry run.
+# Set DISCORD_DEPLOY_WEBHOOK_URL to a channel-specific Discord webhook to enable the Discord notice.
+# The notice is skipped with a warning until configured. TheDoctorX is the permitted mention.
 # Database migrations are NOT applied here: run them by hand first (owner's go), then merge.
 name: deploy
 on:
@@ -24,6 +26,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node --test scripts/notify-discord.test.mjs
       - run: npx tsc -b
       - run: npx vitest run
       - run: npm run build
@@ -58,6 +61,13 @@ jobs:
           git add -A
           git commit -q -m "deploy ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" gh-pages
+      - name: Notify TheDoctorX on Discord
+        if: "!contains(github.event.head_commit.message, '[skip notify]')"
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+          DISCORD_USER_ID: "1494379814616961267"
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: node scripts/notify-discord.mjs
       - name: Tell Akshay
         if: "!contains(github.event.head_commit.message, '[skip notify]')"
         continue-on-error: true
