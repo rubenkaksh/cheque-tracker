@@ -59,6 +59,7 @@ jobs:
           git commit -q -m "deploy ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" gh-pages
       - name: Tell Akshay
+        if: "!contains(github.event.head_commit.message, '[skip notify]')"
         continue-on-error: true
         env:
           WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}

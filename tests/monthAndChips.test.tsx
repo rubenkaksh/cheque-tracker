@@ -45,6 +45,7 @@ describe('month view and agent chips', () => {
 
   it('agent chip shows the cheques needing action today as cards, and the month as a table', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent B/ }))
     const held = await screen.findByTestId('today-agent-2')
     expect(within(held).getAllByTestId('cheque-widget')).toHaveLength(1)
@@ -57,6 +58,7 @@ describe('month view and agent chips', () => {
 
   it('an agent holding cheques cannot be removed', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent A/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Test Agent A' }))
     expect(await screen.findByText(/still holds 1 cheque/)).toBeInTheDocument()

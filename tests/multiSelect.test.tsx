@@ -78,6 +78,7 @@ describe('Tomorrow section', () => {
   it('agents page: all agents and one agent, with the empty state', async () => {
     await addTomorrow()
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     expect(within(await screen.findByTestId('tomorrow-section')).getByText('Test Morrow')).toBeInTheDocument()
     expect(screen.getByTestId('with-agents-summary')).toHaveTextContent(/Need action today\s*2/)
     await userEvent.click(screen.getByTestId('agent-chip-agent-1'))
@@ -123,6 +124,7 @@ describe('Select mode', () => {
 
   it('agents page: changing the chip leaves select mode', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     await startAll()
     expect(bar()).toHaveTextContent('2 selected')
     await userEvent.click(screen.getByTestId('agent-chip-agent-1'))

@@ -27,6 +27,7 @@ describe('AgentsPage: cheques per agent', () => {
 
   it('shows the total and lists each agent’s cheques', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     // All agents chip is first and selected: every held cheque, and the month table with an Agent column
     const all = await screen.findByTestId('today-all')
     expect(within(all).getByText('Test Mart')).toBeInTheDocument()
@@ -36,7 +37,7 @@ describe('AgentsPage: cheques per agent', () => {
     expect(within(allMonth).getByText('Test Agro')).toBeInTheDocument()
     expect(allMonth).toHaveTextContent('Test Agent B')
     expect(within(allMonth).queryByText('Test Traders Pvt')).toBeNull()
-    await userEvent.click(screen.getByText('Today'))
+    await userEvent.click(screen.getByText('Needs action'))
     await userEvent.click(screen.getByRole('tab', { name: /Test Agent A/ }))
     const a = await screen.findByTestId('today-agent-1')
     expect(within(a).getByText('Test Mart')).toBeInTheDocument()
@@ -62,6 +63,7 @@ describe('AgentsPage: Today counts only what needs action', () => {
     } as never)
     setRepo(repo)
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     const chip = await screen.findByTestId('agent-chip-agent-3')
     expect(within(chip).getByLabelText('0 need action today')).toBeInTheDocument()
     await userEvent.click(chip)
