@@ -14,6 +14,7 @@ import { inBouncedList, isOverdue } from '../lib/overdue'
 import Popup from './Popup'
 import { STATUS_ICONS } from './statusIcons'
 import { toPaisa } from '../lib/money'
+import { isPartPaid, outstandingOf } from '../lib/balance'
 import { confirmDeleteCheque } from './confirmDelete'
 import AmountSlider from './AmountSlider'
 import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
@@ -108,11 +109,15 @@ export default function Dashboard({
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
   // Owner: a search looks through ALL cheques, whichever tab is open; "Hide paid in full" must not hide a match.
   const searching = needle !== ''
-  const hidingPaid = longRange && hidePaid && !searching
+  const hidingPaid = hidePaid && !searching
   const activeFilters = [status, bank, minP !== null || maxP !== null ? 'amount' : undefined, hidingPaid ? 'paid' : undefined].filter(Boolean).length
   const maxAmountPaisa = all.reduce((m, c) => (c.amountPaisa > m ? c.amountPaisa : m), 0n)
 
   const month = bsMonthRange(today)
+  let searchAmount: bigint | null = null
+  if (searching) {
+    try { searchAmount = BigInt(toPaisa(q)) } catch { /* text search */ }
+  }
   const passesFilters = (c: Cheque) => {
     if (status && c.status !== status) return false
     if (hidingPaid && c.status === 'closed_full_cash') return false
@@ -121,7 +126,7 @@ export default function Dashboard({
     if (maxP !== null && c.amountPaisa > maxP) return false
     if (searching) {
       const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
-      if (!hay.includes(needle)) return false
+      if (!hay.includes(needle) && !(isPartPaid(c) && searchAmount !== null && outstandingOf(c) === searchAmount)) return false
     }
     return true
   }
@@ -259,6 +264,8 @@ export default function Dashboard({
             disabled={editLocked}
             allowClear
             placeholder="Party or cheque no"
+            aria-label="Search party, cheque number or remaining amount"
+            title="Search party, cheque number or remaining amount"
             onChange={(e) => setQ(e.target.value)}
             onSearch={setQ}
           />
@@ -332,7 +339,7 @@ export default function Dashboard({
               {STATUS_ICONS.closed_full_cash}
               <span>
                 Hide paid in full
-                <span className="block text-xs text-muted">This month and All views</span>
+                <span className="block text-xs text-muted">{searching ? 'Inactive while searching · search includes paid cheques' : 'All date views'}</span>
               </span>
             </span>
             <Switch checked={hidePaid} onChange={setHidePaid} aria-label="Hide paid in full" />

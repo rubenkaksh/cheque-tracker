@@ -40,12 +40,11 @@ function Shell() {
   if (!session) return <LoginPage />
 
   const isAdmin = role === 'admin'
-  const items = [{ key: 'dashboard', label: 'Dashboard' }, ...(isAdmin
+  const items = [{ key: 'dashboard', label: 'Dashboard' }, { key: 'agents', label: 'Agents' }, ...(isAdmin
       ? [
           { key: 'new', label: 'New cheque' },
           { key: 'banks', label: 'Banks' },
           { key: 'parties', label: 'Parties' },
-          { key: 'agents', label: 'Agents' },
         ]
       : []),
   ]
@@ -84,7 +83,7 @@ function Shell() {
           <BanksPage />
         ) : tab === 'parties' && isAdmin ? (
           <PartiesPage />
-        ) : tab === 'agents' && isAdmin ? (
+        ) : tab === 'agents' ? (
           <AgentsPage />
         ) : tab === 'import' && isAdmin ? (
           <ImportPage file={importFile} onDone={() => setTab('dashboard')} />

@@ -53,7 +53,7 @@ describe('Agents tab and page', () => {
     setRepo(repo)
   })
 
-  it('admin sees the Agents tab, agent does not', async () => {
+  it('admin and agent can open the Agents tab', async () => {
     h.role = 'admin'
     const first = render(<App />)
     expect(await screen.findByRole('menuitem', { name: 'Agents' })).toBeInTheDocument()
@@ -61,7 +61,7 @@ describe('Agents tab and page', () => {
     h.role = 'agent'
     render(<App />)
     await screen.findByTestId('user-menu')
-    expect(screen.queryByRole('menuitem', { name: 'Agents' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('menuitem', { name: 'Agents' })).toBeInTheDocument()
   })
 
   it('lists, adds and toggles agents', async () => {

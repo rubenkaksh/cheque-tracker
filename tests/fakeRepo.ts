@@ -1,4 +1,4 @@
-import { addDays, addMonths, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Party, type Receipt, type Remark } from '../src/data/chequeRepo'
+import { addDays, addMonths, normaliseName, type AllowedTransition, type Bank, type Agent, type Cheque, type ChequeRepo, type ChequeEvent, type Collection, type Party, type Receipt, type Remark } from '../src/data/chequeRepo'
 import { ALLOWED_ROWS, multiHopPaths, transitionsFor } from '../src/data/transitions'
 import { todayKathmandu } from '../src/lib/bsdate'
 import { nextBankColor } from '../src/lib/bankColors'
@@ -47,7 +47,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
   ]
   const agents: Agent[] = []
   /** fromStatus = the status before the row, as the receipt's cheque_events row records it. */
-  const receipts: (Receipt & { chequeId: string; fromStatus: ChequeStatus })[] = []
+  const receipts: (Receipt & { chequeId: string; fromStatus: ChequeStatus; collectorId?: string; recordedBy?: string })[] = []
   const addReceipt = (r: Omit<(typeof receipts)[number], 'id' | 'note' | 'actor'> & { note?: string }) =>
     receipts.push({ ...r, id: `rc${receipts.length + 1}`, note: r.note ?? '', actor: 'Test User' })
   const allowed: AllowedTransition[] = ALLOWED_ROWS.map((r) => ({ ...r }))
@@ -56,6 +56,16 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
   const logEvent = (chequeId: string, from: ChequeStatus | null, to: ChequeStatus, note = '') =>
     events.unshift({ id: `e${events.length + 1}`, chequeId, at: new Date().toISOString(), kind: from === to ? 'edited' : 'move', from, to, note, actor: 'Test User' })
   return {
+    async listCollections(date): Promise<Collection[]> {
+      return receipts.filter(r => r.receivedOn === date).map(r => ({ id: r.id, chequeId: r.chequeId, amountPaisa: r.amountPaisa, collectorId: r.collectorId, recordedBy: r.recordedBy, reversesId: r.reversesId }))
+    },
+    async updateAgent(id, name) {
+      if (role !== 'admin') throw new Error('admin only')
+      if (name.trim().length < 2) throw new Error('Name must be at least 2 characters')
+      const a = agents.find(x => x.id === id)
+      if (!a) throw new Error('profile not found')
+      a.name = name.trim()
+    },
     async listAllowedTransitions() {
       return allowed.map((a) => ({ ...a }))
     },
@@ -104,7 +114,7 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
       const before = c.status
       const bal = await this.getBalance(i.chequeId)
       if (i.amountPaisa <= 0n || i.amountPaisa > bal) throw new Error('receipt amount exceeds the outstanding balance')
-      addReceipt({ chequeId: i.chequeId, amountPaisa: i.amountPaisa, method: i.method, receivedOn: i.receivedOn, note: i.note, fromStatus: before })
+      addReceipt({ chequeId: i.chequeId, amountPaisa: i.amountPaisa, method: i.method, receivedOn: i.receivedOn, note: i.note, fromStatus: before, collectorId: i.collectedBy ?? (role === 'agent' ? 'agent-1' : undefined) })
       c.status = i.amountPaisa === bal ? 'closed_full_cash' : 'partial_cash'
       c.version += 1
       logEvent(c.id, before, c.status, i.note)

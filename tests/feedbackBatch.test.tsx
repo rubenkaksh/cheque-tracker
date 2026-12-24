@@ -55,6 +55,7 @@ describe('cards or table on every tab (owner 2026-12-03)', () => {
 
   it('agents: Today can be a table, This month can be cards', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('Needs action'))
     await screen.findByTestId('today-all')
     await pickView('Table')
     expect(within(screen.getByTestId('today-all')).getByTestId('cheque-table')).toBeInTheDocument()

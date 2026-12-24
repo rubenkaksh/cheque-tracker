@@ -160,6 +160,7 @@ export interface NewReceipt {
   method: ReceiptMethod
   receivedOn: string
   note?: string
+  collectedBy?: string
 }
 
 /** One cash_receipts row. A reversal is a negative row pointing at the wrong payment (0019). */
@@ -172,6 +173,16 @@ export interface Receipt {
   reversesId?: string
   /** Who recorded it; 'Office' when the profile is not visible to the caller. */
   actor?: string
+}
+
+/** A receipt on the selected Nepal business date. */
+export interface Collection {
+  id: string
+  chequeId: string
+  amountPaisa: bigint
+  collectorId?: string
+  recordedBy?: string
+  reversesId?: string
 }
 
 /** Part paid now, the balance on a new cheque. */
@@ -198,6 +209,8 @@ export interface AllowedTransition {
 
 export interface ChequeRepo {
   listCheques(): Promise<Cheque[]>
+  listCollections(date: string): Promise<Collection[]>
+  updateAgent(id: string, name: string): Promise<void>
   addCheque(input: NewCheque): Promise<void>
   /** Admin only, audited: set any non-money status (T365). Needs a reason. */
   adminResetStatus(id: string, toStatus: ChequeStatus, version: number, reason: string): Promise<void>
@@ -639,13 +652,34 @@ export const supabaseRepo: ChequeRepo = {
   },
 
   async recordReceipt(input) {
-    const { error } = await getSupabase().rpc('record_receipt', {
+    const { error } = await getSupabase().rpc('record_receipt_for_agent', {
+      collector_id: input.collectedBy ?? null,
       cheque_id: input.chequeId,
       amount_paisa: input.amountPaisa.toString(),
       method: input.method,
       received_on: input.receivedOn,
       note: input.note ?? null,
     })
+    if (error) fail(error)
+  },
+
+  async listCollections(date) {
+    const sb = getSupabase()
+    const rows: Collection[] = []
+    for (let start = 0; ; start += 1000) {
+      const { data, error } = await sb.from('cash_receipts')
+        .select('id, cheque_id, amount_paisa, collected_by, received_by, reverses_id')
+        .eq('received_on', date).order('id').range(start, start + 999)
+      if (error) fail(error)
+      const batch = (data ?? []) as { id: string; cheque_id: string; amount_paisa: number | string; collected_by: string | null; received_by: string | null; reverses_id: string | null }[]
+      rows.push(...batch.map(r => ({ id: r.id, chequeId: r.cheque_id, amountPaisa: BigInt(r.amount_paisa), collectorId: r.collected_by ?? undefined, recordedBy: r.received_by ?? undefined, reversesId: r.reverses_id ?? undefined })))
+      if (batch.length < 1000) break
+    }
+    return rows
+  },
+
+  async updateAgent(id, name) {
+    const { error } = await getSupabase().rpc('update_agent_name', { profile_id: id, full_name: name })
     if (error) fail(error)
   },
 
@@ -765,6 +799,8 @@ export function setRepo(r: ChequeRepo): void {
 }
 
 export const listCheques = () => active.listCheques()
+export const listCollections = (date: string) => active.listCollections(date)
+export const updateAgent = (id: string, name: string) => active.updateAgent(id, name)
 export const addCheque = (i: NewCheque) => active.addCheque(i)
 export const transitionCheque = (id: string, to: ChequeStatus, version: number, opts?: MoveOpts) =>
   active.transitionCheque(id, to, version, opts)
