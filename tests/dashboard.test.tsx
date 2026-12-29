@@ -75,6 +75,66 @@ describe('Dashboard search covers every tab', () => {
     expect(screen.getByTestId('tomorrow-section')).toBeInTheDocument()
   })
 
+  it.each(['33500', '33,500', 'NPR 33,500', 'Remaining NPR 33,500', 'Remaining NPR 33,500.00'])(
+    'finds a part-paid cheque by exact remaining balance using "%s"',
+    async (text) => {
+      await repo.recordReceipt({ chequeId: 'fake-2', amountPaisa: 1500000n, method: 'cash', receivedOn: todayKathmandu() })
+      asAdmin(<Dashboard />)
+      await screen.findAllByTestId('cheque-widget')
+      await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), text)
+      const cards = screen.getAllByTestId('cheque-widget')
+      expect(cards).toHaveLength(1)
+      expect(within(cards[0]).getByText('Test Mart')).toBeInTheDocument()
+    },
+  )
+
+  it.each(['Today', 'Bounced', 'This month', 'All'])(
+    'finds the remaining balance from the %s tab',
+    async (tab) => {
+      await repo.recordReceipt({ chequeId: 'fake-2', amountPaisa: 1500000n, method: 'cash', receivedOn: todayKathmandu() })
+      asAdmin(<Dashboard />)
+      await screen.findAllByTestId('cheque-widget')
+      if (tab !== 'Today') await userEvent.click(screen.getByText(tab, { selector: '.ant-segmented-item-label, .ant-segmented-item-label *' }))
+      await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'NPR 33,500')
+      expect(screen.getByText('Test Mart')).toBeInTheDocument()
+    },
+  )
+
+  it.each(['33,499.99', '33,500.01'])(
+    'does not treat a near balance query as a match for "%s"',
+    async (text) => {
+      await repo.recordReceipt({ chequeId: 'fake-2', amountPaisa: 1500000n, method: 'cash', receivedOn: todayKathmandu() })
+      asAdmin(<Dashboard />)
+      await screen.findAllByTestId('cheque-widget')
+      await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), text)
+      expect(screen.queryByText('Test Mart')).not.toBeInTheDocument()
+    },
+  )
+
+  it('does not match an unpaid cheque by its face amount as a remaining balance', async () => {
+    asAdmin(<Dashboard />)
+    await screen.findAllByTestId('cheque-widget')
+    await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), '125000')
+    expect(screen.queryByText('Test Traders Pvt')).not.toBeInTheDocument()
+  })
+
+  it('applies active amount filters to remaining-balance search', async () => {
+    await repo.recordReceipt({ chequeId: 'fake-2', amountPaisa: 1500000n, method: 'cash', receivedOn: todayKathmandu() })
+    asAdmin(<Dashboard />)
+    await screen.findAllByTestId('cheque-widget')
+    await userEvent.click(screen.getByTestId('open-filters'))
+    const popup = await screen.findByTestId('filters-popup')
+    await userEvent.type(within(popup).getByLabelText('Minimum amount'), '50000')
+    await userEvent.click(within(popup).getByRole('button', { name: /Show \d+ cheques?/ }))
+    await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'NPR 33,500')
+    expect(screen.queryByText('Test Mart')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('open-filters'))
+    const openPopup = await screen.findByTestId('filters-popup')
+    await userEvent.click(within(openPopup).getByText('Clear all'))
+    await userEvent.click(within(openPopup).getByRole('button', { name: /Show \d+ cheques?/ }))
+    expect(screen.getByText('Test Mart')).toBeInTheDocument()
+  })
+
   it('"Hide paid in full" does not hide a search match', async () => {
     await repo.recordReceipt({ chequeId: 'fake-5', amountPaisa: 1700000n, method: 'cash', receivedOn: todayKathmandu() })
     localStorage.clear()
