@@ -114,10 +114,8 @@ export default function Dashboard({
   const maxAmountPaisa = all.reduce((m, c) => (c.amountPaisa > m ? c.amountPaisa : m), 0n)
 
   const month = bsMonthRange(today)
-  let searchAmount: bigint | null = null
-  if (searching) {
-    try { searchAmount = BigInt(toPaisa(q)) } catch { /* text search */ }
-  }
+  const balanceText = q.trim().replace(/^(?:remaining\s+)?npr\s*/i, '').trim()
+  const searchAmount = /^\d[\d,]*(?:\.\d{1,2})?$/.test(balanceText) ? bound(balanceText) : null
   const passesFilters = (c: Cheque) => {
     if (status && c.status !== status) return false
     if (hidingPaid && c.status === 'closed_full_cash') return false
