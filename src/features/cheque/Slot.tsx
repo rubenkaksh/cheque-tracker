@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LoadingOutlined } from '@ant-design/icons'
+import { LoadingOutlined, UserOutlined, BankOutlined, DollarOutlined, NumberOutlined, CalendarOutlined, ClockCircleOutlined, EditOutlined } from '@ant-design/icons'
 import { FIELD_LABEL, type FieldId } from './fields'
 
 export interface SlotProps {
@@ -73,5 +73,7 @@ export default function Slot({ field, editable, active, error, saving, editor, o
 
 /** Muted placeholder for an empty field on a blank cheque. */
 export function Blank({ field }: { field: FieldId }) {
-  return <span className="italic text-muted/70">{FIELD_LABEL[field]}</span>
+  const icons = { party: <UserOutlined />, bank: <BankOutlined />, amount: <DollarOutlined />, chequeNo: <NumberOutlined />,
+    receivedDate: <CalendarOutlined />, maturityDate: <ClockCircleOutlined />, agent: <UserOutlined />, note: <EditOutlined /> }
+  return <span className="italic text-muted/70"><span aria-hidden className="mr-1.5">{icons[field]}</span>{FIELD_LABEL[field]}</span>
 }

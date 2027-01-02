@@ -1,3 +1,4 @@
+import { matchesChequeSearch } from '../lib/chequeSearch'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Switch, Typography } from 'antd'
 import { CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined, SearchOutlined } from '@ant-design/icons'
@@ -119,10 +120,7 @@ export default function Dashboard({
     if (bank && c.bank !== bank) return false
     if (minP !== null && c.amountPaisa < minP) return false
     if (maxP !== null && c.amountPaisa > maxP) return false
-    if (searching) {
-      const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
-      if (!hay.includes(needle)) return false
-    }
+    if (searching && !matchesChequeSearch(c, q)) return false
     return true
   }
   const rows: Cheque[] = all

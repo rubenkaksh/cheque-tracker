@@ -142,15 +142,16 @@ describe('clearance history', () => {
     expect(remaining()).toHaveTextContent('NPR 12,000')
   })
 
-  it('says the old payment was removed when the new one cannot be saved', async () => {
+  it('keeps the old payment when the correction is refused', async () => {
     await pay(10000)
     open()
     await history()
     await fix('1000')
-    vi.spyOn(repo, 'recordReceipt').mockRejectedValueOnce(new Error('receipts are only accepted on bounced cheques'))
+    vi.spyOn(repo, 'correctReceipt').mockRejectedValueOnce(new Error('replacement refused'))
     await userEvent.click(screen.getByRole('button', { name: 'Save correction' }))
-    expect(await screen.findByTestId('correction-lost')).toHaveTextContent('The old payment was removed, but the new one was not saved')
-    await waitFor(() => expect(remaining()).toHaveTextContent('NPR 22,000'))
+    expect(await screen.findByTestId('fix-error')).toHaveTextContent('replacement refused')
+    expect(await repo.listReceipts(ID)).toHaveLength(1)
+    expect(remaining()).toHaveTextContent('NPR 12,000')
   })
 
   it('agent sees no Fix button', async () => {

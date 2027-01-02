@@ -53,16 +53,16 @@ describe('cards or table on every tab (owner 2026-12-03)', () => {
     expect(await screen.findByTestId('cheque-table')).toBeInTheDocument()
   })
 
-  it('agents: Today can be a table, This month can be cards', async () => {
+  it('agents: collected today can be a table and All can be a list', async () => {
     asAdmin(<AgentsPage />)
     await screen.findByTestId('today-all')
     await pickView('Table')
     expect(within(screen.getByTestId('today-all')).getByTestId('cheque-table')).toBeInTheDocument()
-    await userEvent.click(screen.getByText('This month'))
+    await userEvent.click(screen.getByText('All'))
     await pickView('List')
-    const month = screen.getByTestId('month-all')
-    expect(within(month).queryByTestId('cheque-table')).toBeNull()
-    expect(within(month).getByTestId('agent-cards')).toHaveAttribute('data-layout', 'list')
+    const all = screen.getByTestId('all-all')
+    expect(within(all).queryByTestId('cheque-table')).toBeNull()
+    expect(within(all).getByTestId('agent-cards')).toHaveAttribute('data-layout', 'list')
   })
 })
 

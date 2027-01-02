@@ -1,3 +1,4 @@
+import DataViewState from '../DataViewState'
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Tag, message } from 'antd'
 import dayjs from 'dayjs'
@@ -60,19 +61,22 @@ export default function NewChequePage({
   const [agents, setAgents] = useState<Agent[]>([])
   const [parties, setParties] = useState<Party[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let alive = true
     setLoadError(null)
+    setLoading(true)
     Promise.all([listBanks(), agentMode ? Promise.resolve([]) : listAgents(), listParties()])
       .then(([b, a, c]) => {
         if (!alive) return
         setBanks(b)
         setAgents(a)
         setParties(c)
+        setLoading(false)
       })
-      .catch((e) => alive && setLoadError(e instanceof Error ? e.message : 'Could not load banks and agents'))
+      .catch((e) => { if (alive) { setLoadError(e instanceof Error ? e.message : 'Could not load banks and agents'); setLoading(false) } })
     return () => {
       alive = false
     }
@@ -184,6 +188,8 @@ export default function NewChequePage({
       </Tag>
     </button>
   )
+
+  if (loading) return <DataViewState kind="loading" title="Loading cheque options" />
 
   return (
     <div className="mx-auto max-w-xl p-3 sm:p-6">

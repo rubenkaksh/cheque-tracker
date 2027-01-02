@@ -200,6 +200,7 @@ export interface ChequeRepo {
   listCheques(): Promise<Cheque[]>
   addCheque(input: NewCheque): Promise<void>
   /** Admin only, audited: set any non-money status (T365). Needs a reason. */
+  unflagHandover(id: string, version: number, agentId: string, reason: string): Promise<void>
   adminResetStatus(id: string, toStatus: ChequeStatus, version: number, reason: string): Promise<void>
   transitionCheque(id: string, toStatus: ChequeStatus, version: number, opts?: MoveOpts): Promise<void>
   /**
@@ -215,6 +216,8 @@ export interface ChequeRepo {
   listAgents(includeInactive?: boolean): Promise<Agent[]>
   listParties(): Promise<Party[]>
   addBank(input: NewBank): Promise<void>
+  previewBankMerge(id: string): Promise<number>
+  mergeBanks(source: string, target: string): Promise<number>
   setBankActive(id: string, active: boolean): Promise<void>
   /** Admin: deletes a bank for good. Refused while any cheque, deleted ones included, uses it. */
   deleteBank(id: string): Promise<void>
@@ -230,6 +233,8 @@ export interface ChequeRepo {
   listReceipts(chequeId: string): Promise<Receipt[]>
   /** reverse_receipt RPC (admin only, optimistic lock). Returns the new version. Needs migration 0019. */
   reverseReceipt(receiptId: string, expectedVersion: number, reason: string): Promise<number>
+  /** Atomically reverse and replace a payment. Requires migration 0021. */
+  correctReceipt(receiptId: string, expectedVersion: number, amountPaisa: bigint, reason: string): Promise<void>
   /** Outstanding balance in paisa from the cheque_balance view. */
   getBalance(chequeId: string): Promise<bigint>
   /** Calls the replace_cheque RPC (admin only): old cheque -> replaced, new cheque for the balance. */
@@ -459,6 +464,13 @@ export const supabaseRepo: ChequeRepo = {
     return rows.map((r) => eventFromRow(r, r.actor_id ? (names.get(r.actor_id) ?? 'Office') : undefined))
   },
 
+  async unflagHandover(id, version, agentId, reason) {
+    const { error } = await getSupabase().rpc('unflag_handover', {
+      cheque_id: id, expected_version: version, agent_id: agentId, reason,
+    })
+    if (error) fail(error)
+  },
+
   async adminResetStatus(id, toStatus, version, reason) {
     const { error } = await getSupabase().rpc('admin_reset_status', {
       cheque_id: id,
@@ -594,6 +606,18 @@ export const supabaseRepo: ChequeRepo = {
     }
   },
 
+  async previewBankMerge(id) {
+    const { data, error } = await getSupabase().rpc('preview_bank_merge', { source_id: id })
+    if (error) fail(error)
+    return Number(data)
+  },
+
+  async mergeBanks(source, target) {
+    const { data, error } = await getSupabase().rpc('merge_banks', { source_id: source, target_id: target })
+    if (error) fail(error)
+    return Number(data)
+  },
+
   async setBankActive(id, active) {
     const { error } = await getSupabase().from('banks').update({ active }).eq('id', id)
     if (error) fail(error)
@@ -681,6 +705,13 @@ export const supabaseRepo: ChequeRepo = {
       reversesId: r.reverses_id ?? undefined,
       actor: r.received_by ? (names.get(r.received_by) ?? 'Office') : undefined,
     }))
+  },
+
+  async correctReceipt(receiptId, expectedVersion, amountPaisa, reason) {
+    const { error } = await getSupabase().rpc('correct_receipt', {
+      receipt_id: receiptId, expected_version: expectedVersion, amount_paisa: amountPaisa.toString(), reason,
+    })
+    if (error) fail(error)
   },
 
   async reverseReceipt(receiptId, expectedVersion, reason) {
@@ -771,12 +802,15 @@ export const transitionCheque = (id: string, to: ChequeStatus, version: number, 
 export const moveChequePath = (id: string, to: ChequeStatus, version: number, opts?: MoveOpts) =>
   active.moveChequePath(id, to, version, opts)
 export const listEvents = (chequeId: string) => active.listEvents(chequeId)
+export const unflagHandover = (id: string, version: number, agentId: string, reason: string) => active.unflagHandover(id, version, agentId, reason)
 export const adminResetStatus = (id: string, to: ChequeStatus, version: number, reason: string) =>
   active.adminResetStatus(id, to, version, reason)
 export const listBanks = (includeInactive?: boolean) => active.listBanks(includeInactive)
 export const listAgents = (includeInactive?: boolean) => active.listAgents(includeInactive)
 export const listParties = () => active.listParties()
 export const addBank = (i: NewBank) => active.addBank(i)
+export const previewBankMerge = (id: string) => active.previewBankMerge(id)
+export const mergeBanks = (source: string, target: string) => active.mergeBanks(source, target)
 export const setBankActive = (id: string, a: boolean) => active.setBankActive(id, a)
 export const deleteBank = (id: string) => active.deleteBank(id)
 export const deleteParty = (id: string) => active.deleteParty(id)
@@ -785,6 +819,8 @@ export const listAllowedTransitions = () => active.listAllowedTransitions()
 export const recordReceipt = (i: NewReceipt) => active.recordReceipt(i)
 export const getBalance = (id: string) => active.getBalance(id)
 export const listReceipts = (chequeId: string) => active.listReceipts(chequeId)
+export const correctReceipt = (receiptId: string, expectedVersion: number, amountPaisa: bigint, reason: string) =>
+  active.correctReceipt(receiptId, expectedVersion, amountPaisa, reason)
 export const reverseReceipt = (receiptId: string, expectedVersion: number, reason: string) =>
   active.reverseReceipt(receiptId, expectedVersion, reason)
 export const replaceCheque = (id: string, version: number, newChequeNo: string, note?: string) =>

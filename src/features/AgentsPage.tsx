@@ -1,8 +1,8 @@
+import DataViewState from './DataViewState'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Switch, Tag } from 'antd'
-import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, ScheduleOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
+import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
 import {
-  addDays,
   listAgents,
   listAllowedTransitions,
   listCheques,
@@ -14,7 +14,7 @@ import {
 import { isTerminal, multiHopPaths, visibleRows, type ChequeStatus } from '../data/transitions'
 import { isPartPaid, outstandingOf } from '../lib/balance'
 import { useAuth } from '../lib/auth'
-import { bsMonthRange, todayKathmandu } from '../lib/bsdate'
+import { todayKathmandu } from '../lib/bsdate'
 import { formatNpr } from '../lib/money'
 import { isOverdue } from '../lib/overdue'
 import ChequeTable from './ChequeTable'
@@ -27,7 +27,6 @@ import { agentMissing, isWithAgent } from './custody'
 import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
 import { STATUS_ICONS } from './statusIcons'
 import { useHidePaid } from '../lib/useStored'
-import TomorrowSection from './TomorrowSection'
 import BulkBar from './bulk/BulkBar'
 import SelectableCard from './bulk/SelectableCard'
 import SelectToolbar from './bulk/SelectToolbar'
@@ -35,7 +34,7 @@ import { useSelection } from './bulk/useSelection'
 
 export { isWithAgent } from './custody'
 
-type View = 'today' | 'month' | 'all'
+type View = 'today' | 'all'
 const ALL = '__all__'
 
 interface AgentRow extends Agent {
@@ -54,11 +53,11 @@ export default function AgentsPage() {
   const { session, role } = useAuth()
   const selfId = session?.user.id
   const today = todayKathmandu()
-  const month = bsMonthRange(today)
   const [agents, setAgents] = useState<Agent[]>([])
   const [cheques, setCheques] = useState<Cheque[]>([])
   const [allowed, setAllowed] = useState<AllowedTransition[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const [adding, setAdding] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [view, setView] = useState<View>('today')
@@ -66,6 +65,8 @@ export default function AgentsPage() {
   const [hidePaid, setHidePaid] = useHidePaid()
 
   const reload = useCallback(async () => {
+    setLoading(true)
+    setError(null)
     try {
       const [a, c] = await Promise.allSettled([listAgents(true), listCheques()])
       if (a.status === 'fulfilled') setAgents(a.value)
@@ -74,6 +75,8 @@ export default function AgentsPage() {
       if (failed) throw failed.reason
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load agents')
+    } finally {
+      setLoading(false)
     }
   }, [])
 
@@ -118,13 +121,11 @@ export default function AgentsPage() {
   // Owner 2026-12-01: an "All agents" chip first, with the same holding / month views across every agent
   const isAll = picked === ALL || (picked === null && active.length > 0)
   const current = isAll ? undefined : active.find((r) => r.id === picked) ?? active[0]
-  const inMonth = (c: Cheque) => c.maturityDate >= month.startAd && c.maturityDate <= month.endAd
   // Owner 2026-12-03: This month and All (every date) may hide cheques already paid in full
   const rangeRows = cheques
     .filter(
       (c) =>
         (isAll ? !!c.agentId : !!current && c.agentId === current.id) &&
-        (view === 'all' || inMonth(c)) &&
         !(hidePaid && c.status === 'closed_full_cash'),
     )
     .sort(byMaturity)
@@ -134,11 +135,10 @@ export default function AgentsPage() {
   const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
   const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
-  const tomorrow = addDays(today, 1)
-  const tomorrowRows = cheques.filter(
-    (c) => !isTerminal(c.status) && c.maturityDate === tomorrow && (isAll ? !!c.agentId : !!current && c.agentId === current.id),
-  )
-  const visible = !isAll && !current ? [] : view !== 'today' ? rangeRows : [...(isAll ? allDue : (current?.due ?? [])), ...tomorrowRows]
+  const todayRows = cheques
+    .filter((c) => (isAll ? !!c.agentId : !!current && c.agentId === current.id) && c.receivedDate === today)
+    .sort(byMaturity)
+  const visible = !isAll && !current ? [] : view === 'all' ? rangeRows : todayRows
   const selection = useSelection(visible, reload)
   const pickAgent = (id: string) => {
     selection.cancel()
@@ -151,7 +151,6 @@ export default function AgentsPage() {
 
   /** One tab's cheques, as cards or as a table. This month and All carry a caption above. */
   function listing(list: Cheque[], opts: { testId: string; emptyText: string; showAgent: boolean; canDelete: boolean; caption?: string }) {
-    if (mode !== 'table' && !opts.caption && list.length === 0) return <Empty description={opts.emptyText} />
     return (
       <div data-testid={opts.testId}>
         {opts.caption && (
@@ -206,7 +205,7 @@ export default function AgentsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-3 sm:p-6">
+    <div className="w-full min-w-0 p-3 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="font-display text-2xl font-bold">Agents</h2>
         <Button type="primary" onClick={() => setAdding(true)}>
@@ -251,8 +250,10 @@ export default function AgentsPage() {
         />
       )}
 
-      {active.length === 0 ? (
-        <Empty description="No agents yet" />
+      {loading ? <DataViewState kind="loading" title="Loading agents" /> :
+        error ? <DataViewState kind="error" title="Couldn’t load agents" detail={error} onRetry={() => void reload()} /> :
+        active.length === 0 ? (
+        <DataViewState kind="empty" title="No agents yet" detail="Add an agent to start assigning cheques." />
       ) : (
         <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Agents" data-testid="agent-chips">
           <button
@@ -317,16 +318,13 @@ export default function AgentsPage() {
           <SelectToolbar selection={selection} />
           {view === 'today' ? (
             <>
-              {listing(allDue, { testId: 'today-all', emptyText: 'Nothing needs action today', showAgent: true, canDelete: true })}
-              <TomorrowSection date={tomorrow} cheques={tomorrowRows}>
-                {listing(tomorrowRows, { testId: 'tomorrow-all', emptyText: 'Nothing matures tomorrow', showAgent: true, canDelete: true })}
-              </TomorrowSection>
+              {listing(todayRows, { testId: 'today-all', emptyText: 'No cheques collected today', showAgent: true, canDelete: true })}
             </>
           ) : (
             listing(rangeRows, {
               testId: `${view}-all`,
-              caption: view === 'all' ? "All agents' cheques, every date" : `Agents' cheques maturing in ${month.label}`,
-              emptyText: view === 'all' ? 'No cheques to show' : 'No cheques this month',
+              caption: "All agents' cheques, every date",
+              emptyText: 'No cheques to show',
               showAgent: true,
               canDelete: true,
             })
@@ -369,16 +367,13 @@ export default function AgentsPage() {
           <SelectToolbar selection={selection} />
           {view === 'today' ? (
             <>
-              {listing(current.due, { testId: `today-${current.id}`, emptyText: `Nothing needs action today for ${current.name}`, showAgent: false, canDelete: false })}
-              <TomorrowSection date={tomorrow} cheques={tomorrowRows}>
-                {listing(tomorrowRows, { testId: `tomorrow-${current.id}`, emptyText: 'Nothing matures tomorrow', showAgent: false, canDelete: false })}
-              </TomorrowSection>
+              {listing(todayRows, { testId: `today-${current.id}`, emptyText: 'No cheques collected today', showAgent: false, canDelete: false })}
             </>
           ) : (
             listing(rangeRows, {
               testId: `${view}-${current.id}`,
-              caption: view === 'all' ? 'All cheques, every date' : `Cheques maturing in ${month.label}`,
-              emptyText: view === 'all' ? 'No cheques to show' : 'No cheques this month',
+              caption: 'All cheques, every date',
+              emptyText: 'No cheques to show',
               showAgent: false,
               canDelete: false,
             })
@@ -424,8 +419,7 @@ function RangeSwitch({ value, onChange }: { value: View; onChange: (v: View) => 
       value={value}
       onChange={onChange}
       options={[
-        { value: 'today', icon: <CreditCardOutlined />, label: 'Today' },
-        { value: 'month', icon: <ScheduleOutlined />, label: 'This month' },
+        { value: 'today', icon: <CreditCardOutlined />, label: 'Collected today' },
         { value: 'all', icon: <ProfileOutlined />, label: 'All' },
       ]}
     />

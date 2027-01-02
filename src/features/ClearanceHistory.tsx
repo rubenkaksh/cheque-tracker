@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BankOutlined, RollbackOutlined, WalletOutlined } from '@ant-design/icons'
 import { Alert, Button, Form, Input, Spin, message } from 'antd'
-import { listReceipts, recordReceipt, reverseReceipt, type Cheque, type Receipt, type ReceiptMethod } from '../data/chequeRepo'
+import { listReceipts, correctReceipt, reverseReceipt, type Cheque, type Receipt, type ReceiptMethod } from '../data/chequeRepo'
 import { useAuth } from '../lib/auth'
 import { formatAdAsBs } from '../lib/bsdate'
 import { formatNpr, toPaisa } from '../lib/money'
@@ -74,23 +74,13 @@ function FixForm({ cheque, payment, limit, onClose, onSaved }: FixProps) {
     }
     setSaving(true)
     try {
-      await reverseReceipt(payment.id, cheque.version, reason)
+      if (correct) await correctReceipt(payment.id, cheque.version, paisa, reason)
+      else await reverseReceipt(payment.id, cheque.version, reason)
     } catch (e) {
       setSaving(false)
-      setError(messageOf(e, 'Could not remove the payment'))
+      setError(messageOf(e, correct ? 'Could not correct the payment' : 'Could not remove the payment'))
       onSaved()
       return
-    }
-    if (correct) {
-      try {
-        await recordReceipt({ chequeId: cheque.id, amountPaisa: paisa, method: payment.method, receivedOn: payment.receivedOn, note: reason })
-      } catch (e) {
-        const lost = `The old payment was removed, but the new one was not saved: ${messageOf(e, 'unknown error')}`
-        message.error(lost, 8)
-        onClose()
-        onSaved(lost)
-        return
-      }
     }
     message.success(correct ? 'Payment corrected' : 'Payment removed')
     onClose()
@@ -145,6 +135,12 @@ export default function ClearanceHistory({ cheque, onChanged }: { cheque: Cheque
     } catch (e) {
       if (run === latest.current) setError(messageOf(e, 'Could not load payments'))
     }
+  }, [cheque.id])
+
+  useEffect(() => {
+    setItems(null)
+    setFixing(null)
+    setLost(null)
   }, [cheque.id])
 
   useEffect(() => {
@@ -235,7 +231,7 @@ export default function ClearanceHistory({ cheque, onChanged }: { cheque: Cheque
                 <FixForm
                   cheque={cheque}
                   payment={p}
-                  limit={remaining + p.amountPaisa}
+                  limit={atLeastZero(cheque.amountPaisa - paid + p.amountPaisa)}
                   onClose={() => setFixing(null)}
                   onSaved={(msg) => {
                     setLost(msg ?? null)
