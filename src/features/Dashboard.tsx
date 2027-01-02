@@ -1,3 +1,4 @@
+import { matchesChequeSearch } from '../lib/chequeSearch'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Switch, Typography } from 'antd'
 import { CalendarOutlined, FileExcelOutlined, FilterOutlined, ProfileOutlined, ScheduleOutlined, SearchOutlined } from '@ant-design/icons'
@@ -14,7 +15,6 @@ import { inBouncedList, isOverdue } from '../lib/overdue'
 import Popup from './Popup'
 import { STATUS_ICONS } from './statusIcons'
 import { toPaisa } from '../lib/money'
-import { isPartPaid, outstandingOf } from '../lib/balance'
 import { confirmDeleteCheque } from './confirmDelete'
 import AmountSlider from './AmountSlider'
 import ViewModeSwitch, { useViewMode } from './ViewModeSwitch'
@@ -114,18 +114,14 @@ export default function Dashboard({
   const maxAmountPaisa = all.reduce((m, c) => (c.amountPaisa > m ? c.amountPaisa : m), 0n)
 
   const month = bsMonthRange(today)
-  const balanceText = q.trim().replace(/^(?:remaining\s+)?npr\s*/i, '').trim()
-  const searchAmount = /^\d[\d,]*(?:\.\d{1,2})?$/.test(balanceText) ? bound(balanceText) : null
   const passesFilters = (c: Cheque) => {
     if (status && c.status !== status) return false
     if (hidingPaid && c.status === 'closed_full_cash') return false
     if (bank && c.bank !== bank) return false
     if (minP !== null && c.amountPaisa < minP) return false
     if (maxP !== null && c.amountPaisa > maxP) return false
-    if (searching) {
-      const hay = `${c.party} ${c.chequeNoNorm}`.toLowerCase().replace(/[\s-]/g, '')
-      if (!hay.includes(needle) && !(isPartPaid(c) && searchAmount !== null && outstandingOf(c) === searchAmount)) return false
-    }
+    if (searching && !matchesChequeSearch(c, q)) return false
+
     return true
   }
   const rows: Cheque[] = all

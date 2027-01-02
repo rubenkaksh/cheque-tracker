@@ -34,6 +34,10 @@ jobs:
           VITE_BASE: /cheque-tracker/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Enable only after migration 0018 has been applied to the hosted database.
+          VITE_AGENT_DRAWING: ${{ vars.VITE_AGENT_DRAWING || 'off' }}
+          # Enable only after migration 0020 has been applied to the hosted database.
+          VITE_BANK_MERGE: ${{ vars.VITE_BANK_MERGE || 'off' }}
       - uses: actions/upload-artifact@v4
         with:
           name: dist

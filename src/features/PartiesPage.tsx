@@ -1,3 +1,4 @@
+import DataViewState from './DataViewState'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Table } from 'antd'
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
@@ -35,6 +36,8 @@ function EditPartyForm({ party, onSaved, onCancel }: { party: Party; onSaved: ()
   }
 
   return (
+    <>
+      {error && <Alert type="error" showIcon message={error} className="mb-4" />}
     <Form<EditValues>
       name="editParty"
       form={form}
@@ -42,7 +45,6 @@ function EditPartyForm({ party, onSaved, onCancel }: { party: Party; onSaved: ()
       initialValues={{ name: party.name, phone: party.phone ?? '', address: party.address ?? '' }}
       onFinish={onFinish}
     >
-      {error && <Alert type="error" showIcon message={error} className="mb-4" />}
       <Form.Item
         label="Party name"
         name="name"
@@ -66,6 +68,7 @@ function EditPartyForm({ party, onSaved, onCancel }: { party: Party; onSaved: ()
         <Button onClick={onCancel}>Cancel</Button>
       </div>
     </Form>
+    </>
   )
 }
 
@@ -74,13 +77,18 @@ export default function PartiesPage() {
   const canDelete = import.meta.env.VITE_PARTY_DELETE === 'on'
   const [parties, setParties] = useState<Party[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<Party | null>(null)
 
   const reload = useCallback(async () => {
+    setLoading(true)
+    setError(null)
     try {
       setParties(await listParties())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load parties')
+    } finally {
+      setLoading(false)
     }
   }, [])
 
@@ -91,11 +99,13 @@ export default function PartiesPage() {
   return (
     <div className="mx-auto max-w-3xl p-3 sm:p-6">
       <h2 className="mb-4 font-display text-2xl font-bold">Parties</h2>
-      {error && <Alert type="error" showIcon message={error} className="mb-4" />}
       <div className="mb-6">
         <QuickAddParty onCreated={() => void reload()} />
       </div>
-      <Table<Party>
+      {loading ? <DataViewState kind="loading" title="Loading parties" /> :
+        error ? <DataViewState kind="error" title="Couldn’t load parties" detail={error} onRetry={() => void reload()} /> :
+        parties.length === 0 ? <DataViewState kind="empty" title="No parties yet" detail="Add one using the form above." /> :
+        <Table<Party>
         rowKey="id"
         size="small"
         pagination={false}
@@ -135,7 +145,7 @@ export default function PartiesPage() {
             ),
           },
         ]}
-      />
+      />}
       <Popup title="Edit party" open={editing !== null} onClose={() => setEditing(null)}>
         {editing && (
           <EditPartyForm

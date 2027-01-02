@@ -6,6 +6,8 @@ import { formatAdAsBs, todayKathmandu } from '../lib/bsdate'
 import BsDateField from './BsDateField'
 import ClearanceHistory from './ClearanceHistory'
 import HistoryList from './HistoryList'
+import ResetChequePanel from './ResetChequePanel'
+import { useAuth } from '../lib/auth'
 
 interface Values {
   remark: string
@@ -15,6 +17,8 @@ interface Values {
 
 /** Follow-up log for one cheque (diagram: "Follow up - Remarks"). */
 export default function RemarksPanel({ cheque, onChanged }: { cheque: Cheque; onChanged: () => void }) {
+  const { role } = useAuth()
+  const [action, setAction] = useState<'reset' | 'handover' | null>(null)
   const today = todayKathmandu()
   const [form] = Form.useForm<Values>()
   const [items, setItems] = useState<Remark[] | null>(null)
@@ -54,6 +58,15 @@ export default function RemarksPanel({ cheque, onChanged }: { cheque: Cheque; on
 
   return (
     <div data-testid="remarks-panel">
+      {role === 'admin' && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Button onClick={() => setAction('reset')}>Reset status</Button>
+          {cheque.status === 'party_flagged' && (
+            <Button onClick={() => setAction('handover')}>Unflag and hand over</Button>
+          )}
+        </div>
+      )}
+      {action && <ResetChequePanel cheque={cheque} mode={action} onClose={() => setAction(null)} onChanged={onChanged} />}
       <ClearanceHistory cheque={cheque} onChanged={onChanged} />
       <div className="mb-3 text-sm text-muted">
         {cheque.party}, cheque {cheque.chequeNoNorm}.

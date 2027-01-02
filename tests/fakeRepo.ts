@@ -81,6 +81,22 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
         .sort((a, b) => a.receivedOn.localeCompare(b.receivedOn))
         .map(({ chequeId: _c, fromStatus: _f, ...r }) => ({ ...r }))
     },
+    async correctReceipt(receiptId, version, amountPaisa, reason) {
+      const original = receipts.find((r) => r.id === receiptId)
+      if (!original) throw new Error('payment not found')
+      const savedRows = rows.map((r) => ({ ...r }))
+      const savedReceipts = [...receipts]
+      const savedEvents = [...events]
+      try {
+        await this.reverseReceipt(receiptId, version, reason)
+        await this.recordReceipt({ chequeId: original.chequeId, amountPaisa, method: original.method, receivedOn: original.receivedOn, note: reason })
+      } catch (e) {
+        rows.splice(0, rows.length, ...savedRows)
+        receipts.splice(0, receipts.length, ...savedReceipts)
+        events.splice(0, events.length, ...savedEvents)
+        throw e
+      }
+    },
     async reverseReceipt(receiptId, version, reason) {
       if (role !== 'admin') throw new Error('admin only')
       if (!reason.trim()) throw new Error('a reason is required')
@@ -171,6 +187,20 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
     async listEvents(chequeId) {
       return events.filter((e) => e.chequeId === chequeId).map(({ chequeId: _c, ...e }) => ({ ...e }))
     },
+    async unflagHandover(id, version, agentId, reason) {
+      if (role !== 'admin') throw new Error('admin only')
+      const c = rows.find((r) => r.id === id)
+      if (!c || c.status !== 'party_flagged') throw new Error('flagged cheque not found')
+      if (c.version !== version) throw new Error('This cheque was changed by someone else, reload')
+      const agent = agents.find((a) => a.id === agentId && a.active !== false)
+      if (!agent || !reason.trim()) throw new Error('agent and reason required')
+      const from = c.status
+      c.status = 'with_agent'
+      c.agentId = agentId
+      c.agent = agent.name
+      c.version += 1
+      logEvent(id, from, c.status, 'Unflag party and hand over: ' + reason)
+    },
     async adminResetStatus(id, to, version, reason) {
       const c = rows.find((r) => r.id === id)
       if (!c) throw new Error('cheque not found')
@@ -256,6 +286,21 @@ export function makeFakeRepo(role: 'admin' | 'agent' = 'admin'): ChequeRepo {
         throw new Error(`Duplicate bank: "${i.name.trim()}" already exists`)
       }
       banks.push({ id: `b${banks.length + 1}`, name: i.name.trim(), kind: i.kind, active: true, color: nextBankColor(banks.map((b) => b.color)) })
+    },
+    async previewBankMerge(id) {
+      if (role !== 'admin') throw new Error('admin only')
+      return rows.filter((c) => c.bank === banks.find((b) => b.id === id)?.name).length
+    },
+    async mergeBanks(source, target) {
+      if (role !== 'admin') throw new Error('admin only')
+      const from = banks.find((b) => b.id === source)
+      const to = banks.find((b) => b.id === target)
+      if (!from || !to || from === to) throw new Error('Choose a different bank')
+      const matching = rows.filter((c) => c.bank === from.name)
+      if (matching.some((c) => rows.some((d) => d.bank === to.name && d.party === c.party && d.chequeNoNorm === c.chequeNoNorm))) throw new Error('Conflicting cheques')
+      matching.forEach((c) => { c.bank = to.name })
+      from.active = false
+      return matching.length
     },
     async setBankActive(id, active) {
       const b = banks.find((x) => x.id === id)

@@ -1,3 +1,4 @@
+import DataViewState from './DataViewState'
 import { useEffect, useState } from 'react'
 import { Alert, Form, Input, InputNumber, Modal, Select, message } from 'antd'
 import { getBalance, listAgents, recordReceipt, type Agent, type Cheque, type ReceiptMethod } from '../data/chequeRepo'
@@ -35,22 +36,26 @@ export default function RecordCashModal({ cheque, open, full = false, onClose, o
   const [balance, setBalance] = useState<bigint | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [balanceError, setBalanceError] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     if (!open) return
     let alive = true
     setError(null)
+    setBalance(null)
+    setBalanceError(null)
     getBalance(cheque.id)
       .then((b) => {
         if (!alive) return
         setBalance(b)
         if (full) form.setFieldValue('amount', `${b / 100n}.${String(b % 100n).padStart(2, '0')}`)
       })
-      .catch(() => alive && setBalance(null))
+      .catch((e: unknown) => { if (alive) setBalanceError(e instanceof Error ? e.message : 'Could not load balance') })
     return () => {
       alive = false
     }
-  }, [open, cheque.id, full, form])
+  }, [open, cheque.id, full, form, reload])
 
   useEffect(() => {
     if (!open || role !== 'admin') return
@@ -102,12 +107,14 @@ export default function RecordCashModal({ cheque, open, full = false, onClose, o
       onOk={() => form.submit()}
       okText="Record"
       confirmLoading={saving}
+      okButtonProps={{ disabled: balance === null }}
       destroyOnHidden
     >
       <div className="mb-3 text-sm text-muted" data-testid="receipt-balance">
         {cheque.party}, cheque {cheque.chequeNoNorm}.{' '}
         {balance !== null && <>Outstanding: {formatNpr(Number(balance))}</>}
       </div>
+      {balanceError ? <DataViewState kind="error" title="Couldn’t load balance" detail={balanceError} onRetry={() => setReload((n) => n + 1)} /> : balance === null ? <DataViewState kind="loading" title="Loading balance" /> : null}
       {error && <Alert type="error" showIcon message={error} className="mb-3" />}
       <Form<Values>
         form={form}

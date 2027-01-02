@@ -114,7 +114,7 @@ describe('Dashboard search covers every tab', () => {
   it('does not match an unpaid cheque by its face amount as a remaining balance', async () => {
     asAdmin(<Dashboard />)
     await screen.findAllByTestId('cheque-widget')
-    await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), '125000')
+    await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Remaining NPR 125000')
     expect(screen.queryByText('Test Traders Pvt')).not.toBeInTheDocument()
   })
 

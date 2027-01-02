@@ -1,3 +1,4 @@
+import DataViewState from './DataViewState'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, Select, Switch, Table } from 'antd'
 import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
@@ -6,6 +7,8 @@ import { deleteBank, listBanks, setBankActive, updateBank, type Bank, type BankK
 import { BANK_PALETTE, bankColor } from '../lib/bankColors'
 import BankKindIcon from './cheque/BankKindIcon'
 import Popup from './Popup'
+import MergeBankPanel from './MergeBankPanel'
+import { useAuth } from '../lib/auth'
 import QuickAddBank from './QuickAddBank'
 
 interface EditValues {
@@ -57,6 +60,8 @@ function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => 
   }
 
   return (
+    <>
+      {error && <Alert type="error" showIcon message={error} className="mb-4" />}
     <Form<EditValues>
       name="editBank"
       form={form}
@@ -64,7 +69,6 @@ function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => 
       initialValues={{ name: bank.name, kind: bank.kind ?? 'bank', color: bank.color ?? bankColor(bank.name) }}
       onFinish={onFinish}
     >
-      {error && <Alert type="error" showIcon message={error} className="mb-4" />}
       <Form.Item
         label="Bank name"
         name="name"
@@ -102,19 +106,28 @@ function EditBankForm({ bank, onSaved, onCancel }: { bank: Bank; onSaved: () => 
         <Button onClick={onCancel}>Cancel</Button>
       </div>
     </Form>
+    </>
   )
 }
 
 export default function BanksPage() {
+  const { role } = useAuth()
+  const canMerge = role === 'admin' && import.meta.env.VITE_BANK_MERGE === 'on'
+  const [merging, setMerging] = useState<Bank | null>(null)
   const [banks, setBanks] = useState<Bank[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<Bank | null>(null)
 
   const reload = useCallback(async () => {
+    setLoading(true)
+    setError(null)
     try {
       setBanks(await listBanks(true))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load banks')
+    } finally {
+      setLoading(false)
     }
   }, [])
 
@@ -135,11 +148,13 @@ export default function BanksPage() {
   return (
     <div className="mx-auto max-w-3xl p-3 sm:p-6">
       <h2 className="mb-4 font-display text-2xl font-bold">Banks</h2>
-      {error && <Alert type="error" showIcon message={error} className="mb-4" />}
       <div className="mb-6">
         <QuickAddBank onCreated={() => void reload()} />
       </div>
-      <Table<Bank>
+      {loading ? <DataViewState kind="loading" title="Loading banks" /> :
+        error ? <DataViewState kind="error" title="Couldn’t load banks" detail={error} onRetry={() => void reload()} /> :
+        banks.length === 0 ? <DataViewState kind="empty" title="No banks yet" detail="Add one using the form above." /> :
+        <Table<Bank>
         rowKey="id"
         size="small"
         pagination={false}
@@ -171,6 +186,7 @@ export default function BanksPage() {
             key: 'edit',
             render: (_: unknown, b) => (
               <div className="flex justify-end gap-1">
+                {canMerge && b.active !== false && <Button size="small" onClick={() => setMerging(b)}>Merge into…</Button>}
                 <Button size="small" icon={<EditOutlined />} aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)}>
                   Edit
                 </Button>
@@ -194,7 +210,11 @@ export default function BanksPage() {
             ),
           },
         ]}
-      />
+      />}
+      <Popup title={`Merge ${merging?.name ?? 'bank'}`} open={merging !== null} onClose={() => setMerging(null)}>
+        {merging && <MergeBankPanel key={merging.id} source={merging} banks={banks} onCancel={() => setMerging(null)}
+          onDone={() => { setMerging(null); void reload() }} />}
+      </Popup>
       <Popup title="Edit bank" open={editing !== null} onClose={() => setEditing(null)}>
         {editing && (
           <EditBankForm

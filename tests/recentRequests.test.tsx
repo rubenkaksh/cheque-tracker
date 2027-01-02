@@ -64,8 +64,8 @@ describe('recent client requests', () => {
     expect(await screen.findByTestId('collected-agent-2')).toHaveTextContent('Test Traders Pvt')
     await userEvent.click(screen.getByRole('button', { name: 'Collapse agent list' }))
     expect(screen.getByRole('tab', { name: /Agent B/ })).toHaveAttribute('aria-selected', 'true')
-    await userEvent.click(screen.getByText('Needs action'))
-    expect(await screen.findByTestId('today-agent-2')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('All', { selector: '.ant-segmented-item-label span' }))
+    expect(await screen.findByTestId('all-agent-2')).toBeInTheDocument()
   })
 
   it('edits only the agent name and reports failed saves', async () => {

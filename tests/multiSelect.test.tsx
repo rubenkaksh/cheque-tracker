@@ -75,16 +75,16 @@ describe('Tomorrow section', () => {
     expect(bar()).toHaveTextContent('1 selected · Total NPR 7,000')
   })
 
-  it('agents page: all agents and one agent, with the empty state', async () => {
+  it('agents page: all dates includes tomorrow for the selected agent', async () => {
     await addTomorrow()
     asAdmin(<AgentsPage />)
-    await userEvent.click(await screen.findByText('Needs action'))
-    expect(within(await screen.findByTestId('tomorrow-section')).getByText('Test Morrow')).toBeInTheDocument()
-    expect(screen.getByTestId('with-agents-summary')).toHaveTextContent(/Need action today\s*2/)
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
+    expect(within(screen.getByTestId('all-all')).getByText('Test Morrow')).toBeInTheDocument()
+
     await userEvent.click(screen.getByTestId('agent-chip-agent-1'))
-    expect(within(screen.getByTestId('tomorrow-section')).getByText('Test Morrow')).toBeInTheDocument()
+    expect(within(screen.getByTestId('all-agent-1')).getByText('Test Morrow')).toBeInTheDocument()
     await userEvent.click(screen.getByTestId('agent-chip-agent-3'))
-    expect(screen.getByTestId('tomorrow-section')).toHaveTextContent('Nothing matures tomorrow')
+    expect(screen.getByTestId('all-agent-3')).not.toHaveTextContent('Test Morrow')
   })
 })
 
@@ -124,7 +124,8 @@ describe('Select mode', () => {
 
   it('agents page: changing the chip leaves select mode', async () => {
     asAdmin(<AgentsPage />)
-    await userEvent.click(await screen.findByText('Needs action'))
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
+
     await startAll()
     expect(bar()).toHaveTextContent('2 selected')
     await userEvent.click(screen.getByTestId('agent-chip-agent-1'))

@@ -1,3 +1,4 @@
+import DataViewState from '../DataViewState'
 import { useState, type KeyboardEvent } from 'react'
 import { Alert, Button, Input } from 'antd'
 import dayjs from 'dayjs'
@@ -120,7 +121,7 @@ export function BankSheet({
             {b.id === value && <CheckOutlined className="text-green" aria-hidden />}
           </button>
         ))}
-        {shown.length === 0 && !canAdd && <div className="px-3 py-2 text-sm text-muted">No bank matches.</div>}
+        {shown.length === 0 && !canAdd && <DataViewState kind="empty" title="No bank matches" detail="Try another name." />}
       </div>
       {canAdd && q.trim().length >= 2 && !exact && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
@@ -180,6 +181,7 @@ export function AgentSheet({
               {(value ?? '') === a.id && <CheckOutlined className="text-green" aria-hidden />}
             </button>
           ))}
+          {agents.length === 0 && <DataViewState kind="empty" title="No agents available" />}
           {canAdd && (
             <Button type="link" icon={<PlusOutlined />} className="!mt-2 self-start" onClick={() => setAdding(true)}>
               Add agent

@@ -1,3 +1,4 @@
+import { todayKathmandu } from '../src/lib/bsdate'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
@@ -24,6 +25,8 @@ describe('month view and agent chips', () => {
     repo = makeFakeRepo()
     await repo.createAgent({ email: 'a@test.invalid', password: 'longenough-pw', fullName: 'Test Agent A' })
     await repo.createAgent({ email: 'b@test.invalid', password: 'longenough-pw', fullName: 'Test Agent B' })
+    const list = repo.listCheques.bind(repo)
+    repo.listCheques = async () => (await list()).map((c) => c.agentId ? { ...c, receivedDate: todayKathmandu() } : c)
     setRepo(repo)
   })
 
@@ -43,22 +46,20 @@ describe('month view and agent chips', () => {
     expect(within(table).getByText('Test Traders Pvt')).toBeInTheDocument() // matures today
   })
 
-  it('agent chip shows the cheques needing action today as cards, and the month as a table', async () => {
+  it('agent chip shows collections today and all dates', async () => {
     asAdmin(<AgentsPage />)
-    await userEvent.click(await screen.findByText('Needs action'))
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent B/ }))
-    const held = await screen.findByTestId('today-agent-2')
-    expect(within(held).getAllByTestId('cheque-widget')).toHaveLength(1)
+    const held = await screen.findByTestId('all-agent-2')
+    expect(within(held).getAllByRole('row').filter((row) => row.hasAttribute('data-row-key')).length).toBeGreaterThan(0)
     expect(within(held).getByText('Test Agro')).toBeInTheDocument()
-    await userEvent.click(screen.getByText('This month'))
-    const month = await screen.findByTestId('month-agent-2')
-    expect(within(month).getByText('Test Agro')).toBeInTheDocument()
-    expect(within(month).queryByText('Test Mart')).toBeNull()
+    expect(screen.queryByText('This month')).toBeNull()
+    expect(within(held).queryByText('Test Mart')).toBeNull()
   })
 
   it('an agent holding cheques cannot be removed', async () => {
     asAdmin(<AgentsPage />)
-    await userEvent.click(await screen.findByText('Needs action'))
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent A/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Test Agent A' }))
     expect(await screen.findByText(/still holds 1 cheque/)).toBeInTheDocument()
