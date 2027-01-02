@@ -12,6 +12,23 @@ const admin = (ui: React.ReactElement) => render(
 )
 
 describe('recent client requests', () => {
+  it('hides fully covered balances even when the stored status is stale, including during search', async () => {
+    localStorage.clear()
+    const repo = makeFakeRepo()
+    const rows = await repo.listCheques()
+    setRepo({ ...repo, listCheques: async () => rows.map((c, i) =>
+      i === 0 ? { ...c, status: 'partial_cash', receivedPaisa: c.amountPaisa }
+        : i === 1 ? { ...c, status: 'partial_cash', receivedPaisa: 100n } : c) })
+    admin(<Dashboard />)
+    await screen.findByText('Test Traders Pvt')
+    await userEvent.click(screen.getByTestId('open-filters'))
+    await userEvent.click(await screen.findByRole('switch', { name: 'Hide paid in full' }))
+    await userEvent.click(screen.getByRole('button', { name: /Show .* cheque/ }))
+    await userEvent.type(screen.getByLabelText('Search party, cheque number or remaining amount'), 'Test')
+    expect(await screen.findByText('Test Mart')).toBeInTheDocument()
+    expect(screen.queryByText('Test Traders Pvt')).toBeNull()
+  })
+
   it('searches exact remaining paisa for partial payments and keeps ordinary text search', async () => {
     const repo = makeFakeRepo()
     const rows = await repo.listCheques()
@@ -25,7 +42,7 @@ describe('recent client requests', () => {
     expect(await screen.findByText('Test Hardware')).toBeInTheDocument()
   })
 
-  it('hides fully paid cheques on today and all, keeps partials, and shows search matches', async () => {
+  it('hides fully paid cheques on today, all and search, and keeps partials', async () => {
     localStorage.clear()
     const repo = makeFakeRepo()
     const rows = await repo.listCheques()
@@ -40,7 +57,7 @@ describe('recent client requests', () => {
     expect(screen.queryByText('Test Traders Pvt')).toBeNull()
     expect(screen.getByText('Test Mart')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Search party, cheque number or remaining amount'), 'Test Traders Pvt')
-    expect(await screen.findByText('Test Traders Pvt')).toBeInTheDocument()
+    expect(screen.queryByText('Test Traders Pvt')).toBeNull()
   })
 
   it('shows collections by collector, excludes reversals and overdue-only rows, and groups payments', async () => {

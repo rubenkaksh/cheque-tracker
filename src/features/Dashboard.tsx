@@ -1,3 +1,4 @@
+import { isPaidInFull } from '../lib/balance'
 import { matchesChequeSearch } from '../lib/chequeSearch'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Badge, Button, Empty, Input, Segmented, Select, Spin, Statistic, Switch, Typography } from 'antd'
@@ -107,16 +108,16 @@ export default function Dashboard({
   const maxP = bound(maxAmt)
   const badAmt = (v: string) => v.trim() !== '' && bound(v) === null
   const needle = q.trim().toLowerCase().replace(/[\s-]/g, '')
-  // Owner: a search looks through ALL cheques, whichever tab is open; "Hide paid in full" must not hide a match.
+  // Search spans all dates and still respects the active filters.
   const searching = needle !== ''
-  const hidingPaid = hidePaid && !searching
+  const hidingPaid = hidePaid
   const activeFilters = [status, bank, minP !== null || maxP !== null ? 'amount' : undefined, hidingPaid ? 'paid' : undefined].filter(Boolean).length
   const maxAmountPaisa = all.reduce((m, c) => (c.amountPaisa > m ? c.amountPaisa : m), 0n)
 
   const month = bsMonthRange(today)
   const passesFilters = (c: Cheque) => {
     if (status && c.status !== status) return false
-    if (hidingPaid && c.status === 'closed_full_cash') return false
+    if (hidingPaid && isPaidInFull(c)) return false
     if (bank && c.bank !== bank) return false
     if (minP !== null && c.amountPaisa < minP) return false
     if (maxP !== null && c.amountPaisa > maxP) return false
@@ -333,7 +334,7 @@ export default function Dashboard({
               {STATUS_ICONS.closed_full_cash}
               <span>
                 Hide paid in full
-                <span className="block text-xs text-muted">{searching ? 'Inactive while searching · search includes paid cheques' : 'All date views'}</span>
+                <span className="block text-xs text-muted">All date views and search</span>
               </span>
             </span>
             <Switch checked={hidePaid} onChange={setHidePaid} aria-label="Hide paid in full" />

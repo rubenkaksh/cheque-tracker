@@ -1,3 +1,4 @@
+import { isPaidInFull } from '../lib/balance'
 import DataViewState from './DataViewState'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Empty, Form, Input, Popconfirm, Segmented, Statistic, Switch, Tag } from 'antd'
@@ -133,7 +134,7 @@ export default function AgentsPage() {
     .filter(
       (c) =>
         (isAll ? !!c.agentId : !!current && c.agentId === current.id) &&
-        !(hidePaid && c.status === 'closed_full_cash'),
+        !(hidePaid && isPaidInFull(c)),
     )
     .sort(byMaturity)
 
