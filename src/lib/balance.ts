@@ -10,3 +10,9 @@ export function outstandingOf(c: Pick<Cheque, 'status' | 'amountPaisa' | 'receiv
 export function isPartPaid(c: Pick<Cheque, 'status' | 'amountPaisa' | 'receivedPaisa'>): boolean {
   return (c.receivedPaisa ?? 0n) > 0n && outstandingOf(c) > 0n
 }
+
+/** A fully paid cheque can also be recognized from its recorded payments. */
+export function isPaidInFull(c: Pick<Cheque, 'status' | 'amountPaisa' | 'receivedPaisa'>): boolean {
+  return c.status === 'closed_full_cash'
+    || (c.amountPaisa > 0n && (c.receivedPaisa ?? 0n) >= c.amountPaisa)
+}

@@ -135,7 +135,7 @@ describe('Dashboard search covers every tab', () => {
     expect(screen.getByText('Test Mart')).toBeInTheDocument()
   })
 
-  it('"Hide paid in full" does not hide a search match', async () => {
+  it('"Hide paid in full" also excludes paid search matches', async () => {
     await repo.recordReceipt({ chequeId: 'fake-5', amountPaisa: 1700000n, method: 'cash', receivedOn: todayKathmandu() })
     localStorage.clear()
     asAdmin(<Dashboard />)
@@ -147,6 +147,8 @@ describe('Dashboard search covers every tab', () => {
     const table = () => screen.getByTestId('cheque-table')
     expect(within(table()).queryByText(/Test Hardware/)).not.toBeInTheDocument()
     await userEvent.type(screen.getByPlaceholderText('Party or cheque no'), 'Test Hardware')
+    expect(within(table()).queryByText(/Test Hardware/)).not.toBeInTheDocument()
+    await userEvent.click(hide)
     expect(within(table()).getByText(/Test Hardware/)).toBeInTheDocument()
     localStorage.clear()
   })
