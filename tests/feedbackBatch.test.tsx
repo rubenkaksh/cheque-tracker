@@ -55,9 +55,9 @@ describe('cards or table on every tab (owner 2026-12-03)', () => {
 
   it('agents: collected today can be a table and All can be a list', async () => {
     asAdmin(<AgentsPage />)
-    await screen.findByTestId('today-all')
+    await screen.findByTestId('collected-all')
     await pickView('Table')
-    expect(within(screen.getByTestId('today-all')).getByTestId('cheque-table')).toBeInTheDocument()
+    expect(within(screen.getByTestId('collected-all')).getByTestId('cheque-table')).toBeInTheDocument()
     await userEvent.click(screen.getByText('All'))
     await pickView('List')
     const all = screen.getByTestId('all-all')

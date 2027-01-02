@@ -25,18 +25,19 @@ type Row = { key: string; date: string; count: number; totalPaisa: bigint; duePa
 const isDate = (r: Row): r is Extract<Row, { date: string }> => 'date' in r
 
 /** Cheques under one heading per maturity date, numbered in that order. */
-function groupByMaturity(sorted: Cheque[], today: string): Row[] {
+function groupByMaturity(sorted: Cheque[], today: string, collections?: Map<string, bigint>): Row[] {
   const out: Row[] = []
   let head: Extract<Row, { date: string }> | undefined
   sorted.forEach((c, i) => {
-    if (head?.date !== c.maturityDate) {
-      head = { key: `date-${c.maturityDate}`, date: c.maturityDate, count: 0, totalPaisa: 0n, duePaisa: 0n, late: false }
+    const date = collections ? today : c.maturityDate
+    if (head?.date !== date) {
+      head = { key: `date-${date}`, date, count: 0, totalPaisa: 0n, duePaisa: 0n, late: false }
       out.push(head)
     }
     head.count += 1
-    head.totalPaisa += c.amountPaisa
-    head.duePaisa += outstandingOf(c)
-    head.late ||= isOverdue(c, today)
+    head.totalPaisa += collections ? collections.get(c.id) ?? 0n : c.amountPaisa
+    head.duePaisa += collections ? collections.get(c.id) ?? 0n : outstandingOf(c)
+    head.late ||= !collections && isOverdue(c, today)
     out.push({ key: c.id, sn: i + 1, c })
   })
   return out
@@ -54,8 +55,10 @@ export default function ChequeTable({
   moveFor: moveSpecFor,
   onChanged,
   selection,
+  collectedAmounts,
 }: {
   cheques: Cheque[]
+  collectedAmounts?: Map<string, bigint>
   showAgent?: boolean
   emptyText?: string
   /** Admin only: when given, each row gets a delete button. */
@@ -84,10 +87,10 @@ export default function ChequeTable({
   const cancelHold = () => window.clearTimeout(hold.current.timer)
   const today = todayKathmandu()
   const sorted = [...cheques].sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
-  const total = sorted.reduce((s, c) => s + c.amountPaisa, 0n)
+  const total = sorted.reduce((s, c) => s + (collectedAmounts ? collectedAmounts.get(c.id) ?? 0n : c.amountPaisa), 0n)
   const wide = !!Grid.useBreakpoint().md
   const money = (p: bigint) => <span className="whitespace-nowrap font-mono">{formatNpr(Number(p))}</span>
-  const due = sorted.reduce((s, c) => s + outstandingOf(c), 0n)
+  const due = collectedAmounts ? total : sorted.reduce((s, c) => s + outstandingOf(c), 0n)
   const remaining = (c: Cheque) =>
     isPartPaid(c) && <div className="whitespace-nowrap font-mono text-xs font-bold">Remaining {formatNpr(Number(outstandingOf(c)))}</div>
   const statusTag = (c: Cheque) => (
@@ -118,8 +121,8 @@ export default function ChequeTable({
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-medium">{c.party}</span>
             <div className="text-right text-xs">
-              {money(c.amountPaisa)}
-              {remaining(c)}
+              {money(collectedAmounts ? collectedAmounts.get(c.id) ?? 0n : c.amountPaisa)}
+              {!collectedAmounts && remaining(c)}
             </div>
           </div>
           <div className="text-[11px] text-muted">
@@ -133,12 +136,12 @@ export default function ChequeTable({
       ? [
           column('Bank', 'bank', (c) => c.bank),
           column(
-            'Amount',
+            collectedAmounts ? 'Collected today' : 'Amount',
             'amount',
             (c) => (
               <>
-                {money(c.amountPaisa)}
-                {remaining(c)}
+                {money(collectedAmounts ? collectedAmounts.get(c.id) ?? 0n : c.amountPaisa)}
+                {!collectedAmounts && remaining(c)}
               </>
             ),
             { align: 'right' },
@@ -157,7 +160,7 @@ export default function ChequeTable({
   columns[0] = {
     ...first,
     onCell: (r) => (isDate(r) ? { colSpan: columns.length } : {}),
-    render: (v, r, i) => (isDate(r) ? <DateHeading row={r} today={today} /> : (first.render?.(v, r, i) as ReactNode)),
+    render: (v, r, i) => (isDate(r) ? <DateHeading row={r} today={today} collection={!!collectedAmounts} /> : (first.render?.(v, r, i) as ReactNode)),
   }
   const selectProps = (c: Cheque, pick: NonNullable<typeof selection>): HTMLAttributes<HTMLElement> => ({
     tabIndex: 0,
@@ -221,7 +224,7 @@ export default function ChequeTable({
       rowKey="key"
       size="small"
       pagination={false}
-      dataSource={groupByMaturity(sorted, today)}
+      dataSource={groupByMaturity(sorted, today, collectedAmounts)}
       tableLayout="auto"
       locale={{ emptyText: <Empty description={emptyText} /> }}
       columns={columns}
@@ -235,7 +238,7 @@ export default function ChequeTable({
                 </span>
                 <span data-testid="cheque-table-total" className="flex flex-wrap justify-end gap-x-3 font-mono font-semibold">
                   {due === total ? (
-                    <span className="whitespace-nowrap">Total {formatNpr(Number(total))}</span>
+                    <span className="whitespace-nowrap">{collectedAmounts ? 'Collected' : 'Total'} {formatNpr(Number(total))}</span>
                   ) : (
                     <>
                       <span className="whitespace-nowrap">Cheques {formatNpr(Number(total))}</span>
@@ -295,8 +298,10 @@ export default function ChequeTable({
 }
 
 /** One heading per maturity date: overdue, today or upcoming, each with its own icon. */
-function DateHeading({ row, today }: { row: Extract<Row, { date: string }>; today: string }) {
-  const [icon, word, tone] = row.late
+function DateHeading({ row, today, collection }: { row: Extract<Row, { date: string }>; today: string; collection?: boolean }) {
+  const [icon, word, tone] = collection
+    ? [<ScheduleOutlined key="i" aria-hidden />, 'Collected today', 'text-ink']
+    : row.late
     ? [<WarningOutlined key="i" aria-hidden />, 'Overdue', 'text-red-700']
     : row.date === today
       ? [<ScheduleOutlined key="i" aria-hidden />, 'Matures today', 'text-ink']

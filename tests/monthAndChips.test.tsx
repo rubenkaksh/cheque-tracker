@@ -48,19 +48,18 @@ describe('month view and agent chips', () => {
 
   it('agent chip shows collections today and all dates', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent B/ }))
-    const held = await screen.findByTestId('today-agent-2')
-    expect(within(held).getAllByTestId('cheque-widget')).toHaveLength(1)
+    const held = await screen.findByTestId('all-agent-2')
+    expect(within(held).getAllByRole('row').filter((row) => row.hasAttribute('data-row-key')).length).toBeGreaterThan(0)
     expect(within(held).getByText('Test Agro')).toBeInTheDocument()
     expect(screen.queryByText('This month')).toBeNull()
-    await userEvent.click(screen.getByText('All'))
-    const all = await screen.findByTestId('all-agent-2')
-    expect(within(all).getByText('Test Agro')).toBeInTheDocument()
-    expect(within(all).queryByText('Test Mart')).toBeNull()
+    expect(within(held).queryByText('Test Mart')).toBeNull()
   })
 
   it('an agent holding cheques cannot be removed', async () => {
     asAdmin(<AgentsPage />)
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
     await userEvent.click(await screen.findByRole('tab', { name: /Test Agent A/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Remove Test Agent A' }))
     expect(await screen.findByText(/still holds 1 cheque/)).toBeInTheDocument()

@@ -78,10 +78,9 @@ describe('Tomorrow section', () => {
   it('agents page: all dates includes tomorrow for the selected agent', async () => {
     await addTomorrow()
     asAdmin(<AgentsPage />)
-    await screen.findByTestId('today-all')
-    expect(within(screen.getByTestId('today-all')).queryByText('Test Morrow')).toBeNull()
-    await userEvent.click(screen.getByText('All'))
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
     expect(within(screen.getByTestId('all-all')).getByText('Test Morrow')).toBeInTheDocument()
+
     await userEvent.click(screen.getByTestId('agent-chip-agent-1'))
     expect(within(screen.getByTestId('all-agent-1')).getByText('Test Morrow')).toBeInTheDocument()
     await userEvent.click(screen.getByTestId('agent-chip-agent-3'))
@@ -125,8 +124,8 @@ describe('Select mode', () => {
 
   it('agents page: changing the chip leaves select mode', async () => {
     asAdmin(<AgentsPage />)
-    await screen.findByTestId('today-all')
-    await userEvent.click(screen.getByText('All'))
+    await userEvent.click(await screen.findByText('All', { selector: '.ant-segmented-item-label span' }))
+
     await startAll()
     expect(bar()).toHaveTextContent('2 selected')
     await userEvent.click(screen.getByTestId('agent-chip-agent-1'))

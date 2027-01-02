@@ -1,11 +1,14 @@
 import DataViewState from './DataViewState'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, Empty, Popconfirm, Segmented, Statistic, Switch, Tag } from 'antd'
-import { CreditCardOutlined, DeleteOutlined, ProfileOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, Button, Empty, Form, Input, Popconfirm, Segmented, Statistic, Switch, Tag } from 'antd'
+import { CreditCardOutlined, DeleteOutlined, DownOutlined, EditOutlined, UpOutlined, ProfileOutlined, TeamOutlined, UndoOutlined, UserOutlined } from '@ant-design/icons'
 import {
   listAgents,
   listAllowedTransitions,
   listCheques,
+  listCollections,
+  updateAgent,
+  type Collection,
   setAgentActive,
   type Agent,
   type AllowedTransition,
@@ -34,7 +37,7 @@ import { useSelection } from './bulk/useSelection'
 
 export { isWithAgent } from './custody'
 
-type View = 'today' | 'all'
+type View = 'collected' | 'all'
 const ALL = '__all__'
 
 interface AgentRow extends Agent {
@@ -60,25 +63,29 @@ export default function AgentsPage() {
   const [loading, setLoading] = useState(true)
   const [adding, setAdding] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
-  const [view, setView] = useState<View>('today')
-  const { mode, layout, setMode } = useViewMode('agents', view, view !== 'today', 'grid')
+  const [view, setView] = useState<View>('collected')
+  const [collections, setCollections] = useState<Collection[]>([])
+  const [expanded, setExpanded] = useState(false)
+  const [editing, setEditing] = useState<Agent | null>(null)
+  const { mode, layout, setMode } = useViewMode('agents', view, true, 'grid')
   const [hidePaid, setHidePaid] = useHidePaid()
 
   const reload = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const [a, c] = await Promise.allSettled([listAgents(true), listCheques()])
+      const [a, c, r] = await Promise.allSettled([listAgents(true), listCheques(), listCollections(today)])
       if (a.status === 'fulfilled') setAgents(a.value)
       if (c.status === 'fulfilled') setCheques(c.value)
-      const failed = [a, c].find((r) => r.status === 'rejected')
+      if (r.status === 'fulfilled') setCollections(r.value)
+      const failed = [a, c, r].find((r) => r.status === 'rejected')
       if (failed) throw failed.reason
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load agents')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [today])
 
   useEffect(() => {
     void reload()
@@ -135,10 +142,22 @@ export default function AgentsPage() {
   const pathsFor = (from: ChequeStatus) => (role === 'admin' || role === 'agent' ? multiHopPaths(role, from, allowed) : {})
   const moveSpec = (c: Cheque): MoveSpec => ({ allowedTo: movesFor(c.status), pathTo: pathsFor(c.status) })
 
-  const todayRows = cheques
-    .filter((c) => (isAll ? !!c.agentId : !!current && c.agentId === current.id) && c.receivedDate === today)
-    .sort(byMaturity)
-  const visible = !isAll && !current ? [] : view === 'all' ? rangeRows : todayRows
+  // Legacy receipts have no collector. An agent recorder is shown as an inferred attribution.
+  const reversed = new Set(collections.map(r => r.reversesId).filter(Boolean))
+  const agentIds = new Set(agents.map(a => a.id))
+  const collected = new Map<string, bigint>()
+  const inferred = new Set<string>()
+  for (const r of collections) {
+    const collector = r.collectorId ?? (r.recordedBy && agentIds.has(r.recordedBy) ? r.recordedBy : undefined)
+    if (r.amountPaisa <= 0n || reversed.has(r.id) || !collector || (!isAll && collector !== current?.id)) continue
+    collected.set(r.chequeId, (collected.get(r.chequeId) ?? 0n) + r.amountPaisa)
+    if (!r.collectorId) inferred.add(r.chequeId)
+  }
+  const collectedRows = cheques.filter(c => collected.has(c.id)).sort(byMaturity)
+  const collectedTotal = [...collected.values()].reduce((a, b) => a + b, 0n)
+
+  const visible = !isAll && !current ? [] : view === 'collected' ? collectedRows : rangeRows
+
   const selection = useSelection(visible, reload)
   const pickAgent = (id: string) => {
     selection.cancel()
@@ -167,7 +186,8 @@ export default function AgentsPage() {
           <ChequeTable
             emptyText={opts.emptyText}
             cheques={list}
-            showAgent={opts.showAgent}
+            collectedAmounts={view === 'collected' ? collected : undefined}
+            showAgent={opts.showAgent && view !== 'collected'}
             onDelete={opts.canDelete ? (c) => confirmDeleteCheque(c, () => void reload()) : undefined}
             moveFor={moveSpec}
             onChanged={() => void reload()}
@@ -179,6 +199,9 @@ export default function AgentsPage() {
           <div className={`grid grid-cols-1 gap-3 ${layout === 'grid' ? 'lg:grid-cols-2' : ''}`} data-testid="agent-cards" data-layout={layout}>
             {list.map((c) => (
               <SelectableCard key={c.id} cheque={c} selection={selection}>
+                {view === 'collected' && collected.has(c.id) && (
+                  <div className="mb-1 text-xs text-muted">Collected today {formatNpr(Number(collected.get(c.id)))}{inferred.has(c.id) && ' · includes legacy recorder attribution'}</div>
+                )}
                 <ChequeWidget
                   cheque={c}
                   overdue={isOverdue(c, today)}
@@ -208,9 +231,7 @@ export default function AgentsPage() {
     <div className="w-full min-w-0 p-3 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="font-display text-2xl font-bold">Agents</h2>
-        <Button type="primary" onClick={() => setAdding(true)}>
-          Add agent
-        </Button>
+        {role === 'admin' && <Button type="primary" onClick={() => setAdding(true)}>Add agent</Button>}
       </div>
       {error && <Alert type="error" showIcon message={error} className="mb-4" />}
       <div className="mb-4 flex flex-wrap gap-x-8 gap-y-2" data-testid="with-agents-summary">
@@ -255,14 +276,18 @@ export default function AgentsPage() {
         active.length === 0 ? (
         <DataViewState kind="empty" title="No agents yet" detail="Add an agent to start assigning cheques." />
       ) : (
-        <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Agents" data-testid="agent-chips">
+        <>
+        <Button className="mb-2 sm:!hidden" icon={expanded ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />} aria-expanded={expanded} aria-controls="agent-list" onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Collapse agent list' : 'Expand agent list'}
+        </Button>
+        <div id="agent-list" className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Agents" data-testid="agent-chips">
           <button
             type="button"
             role="tab"
             aria-selected={isAll}
             data-testid="agent-chip-all"
             onClick={() => pickAgent(ALL)}
-            className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+            className={`${!expanded && !isAll ? 'hidden sm:flex' : 'flex'} items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
               isAll ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:border-ink/40'
             }`}
           >
@@ -282,7 +307,7 @@ export default function AgentsPage() {
                 aria-selected={on}
                 data-testid={`agent-chip-${r.id}`}
                 onClick={() => pickAgent(r.id)}
-                className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                className={`${!expanded && !on ? 'hidden sm:flex' : 'flex'} items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
                   on ? 'border-ink bg-ink text-white' : 'border-line bg-white hover:border-ink/40'
                 }`}
               >
@@ -298,6 +323,7 @@ export default function AgentsPage() {
             )
           })}
         </div>
+        </>
       )}
 
       {isAll && (
@@ -316,9 +342,11 @@ export default function AgentsPage() {
             </div>
           </div>
           <SelectToolbar selection={selection} />
-          {view === 'today' ? (
+          {view === 'collected' ? (
             <>
-              {listing(todayRows, { testId: 'today-all', emptyText: 'No cheques collected today', showAgent: true, canDelete: true })}
+              <div className="mb-2 text-sm text-muted">Collected today · {formatNpr(Number(collectedTotal))}</div>
+              {inferred.size > 0 && <div className="mb-2 text-xs text-muted">Some older receipts use the recording agent as an estimate of the collector.</div>}
+              {listing(collectedRows, { testId: 'collected-all', emptyText: 'No collections today', showAgent: true, canDelete: false })}
             </>
           ) : (
             listing(rangeRows, {
@@ -345,7 +373,8 @@ export default function AgentsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <RangeSwitch value={view} onChange={pickView} />
               <ViewModeSwitch value={mode} onChange={setMode} />
-              {current.id !== selfId && (
+              {role === 'admin' && <Button icon={<EditOutlined />} aria-label={`Edit ${current.name}`} onClick={() => setEditing(current)}>Edit</Button>}
+              {role === 'admin' && current.id !== selfId && (
                 <Popconfirm
                   title={`Remove ${current.name}?`}
                   description={
@@ -365,9 +394,11 @@ export default function AgentsPage() {
             </div>
           </div>
           <SelectToolbar selection={selection} />
-          {view === 'today' ? (
+          {view === 'collected' ? (
             <>
-              {listing(todayRows, { testId: `today-${current.id}`, emptyText: 'No cheques collected today', showAgent: false, canDelete: false })}
+              <div className="mb-2 text-sm text-muted">Collected today · {formatNpr(Number(collectedTotal))}</div>
+              {inferred.size > 0 && <div className="mb-2 text-xs text-muted">Some older receipts use the recording agent as an estimate of the collector.</div>}
+              {listing(collectedRows, { testId: `collected-${current.id}`, emptyText: 'No collections today', showAgent: false, canDelete: false })}
             </>
           ) : (
             listing(rangeRows, {
@@ -399,6 +430,9 @@ export default function AgentsPage() {
 
       <BulkBar selection={selection} specFor={moveSpec} />
 
+      <Popup title="Edit agent" open={editing !== null} onClose={() => setEditing(null)}>
+        {editing && <EditAgentForm key={editing.id} agent={editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); void reload() }} />}
+      </Popup>
       <Popup title="Add agent" open={adding} onClose={() => setAdding(false)}>
         <QuickAddAgent
           onCancel={() => setAdding(false)}
@@ -419,7 +453,8 @@ function RangeSwitch({ value, onChange }: { value: View; onChange: (v: View) => 
       value={value}
       onChange={onChange}
       options={[
-        { value: 'today', icon: <CreditCardOutlined />, label: 'Collected today' },
+        { value: 'collected', icon: <CreditCardOutlined />, label: 'Collected today' },
+
         { value: 'all', icon: <ProfileOutlined />, label: 'All' },
       ]}
     />
@@ -432,4 +467,32 @@ const sum = (cs: Cheque[]) => cs.reduce((s, c) => s + outstandingOf(c), 0n)
 /** Open cheque that matures today or earlier: the agent must act on it now. */
 export function needsAction(c: Cheque, today: string): boolean {
   return !isTerminal(c.status) && c.maturityDate <= today
+}
+
+function EditAgentForm({ agent, onCancel, onSaved }: { agent: Agent; onCancel: () => void; onSaved: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  async function save(v: { name: string }) {
+    setError(null)
+    setSaving(true)
+    try {
+      await updateAgent(agent.id, v.name.trim())
+      onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update agent')
+    } finally { setSaving(false) }
+  }
+  return (
+    <Form layout="vertical" initialValues={{ name: agent.name }} onFinish={save}>
+      {error && <Alert type="error" showIcon message={error} className="mb-3" />}
+      <Form.Item label="Agent name" name="name" rules={[
+        { required: true, whitespace: true, message: 'Agent name is required' },
+        { min: 2, max: 120, message: 'Enter 2 to 120 characters' },
+      ]}><Input maxLength={120} /></Form.Item>
+      <div className="flex gap-2">
+        <Button type="primary" htmlType="submit" loading={saving}>Save agent</Button>
+        <Button onClick={onCancel}>Cancel</Button>
+      </div>
+    </Form>
+  )
 }
